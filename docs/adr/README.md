@@ -2,11 +2,12 @@
 
 Each file records one decision: the context that forced it, what was decided, and what follows from it.
 
-This repository's decisions are numbered DASH-ADR-001 onwards, so they never clash with RepoScanner's ADR numbers. A RepoScanner decision is cited as "RepoScanner ADR-014". RepoScanner's ADR-001 to ADR-019 describe the whole system, the dashboard included, and still apply here: see [RepoScanner's ADR index](https://dev.azure.com/Blacklight-Internal/Lumina/_git/RepoScanner?path=/docs/adr/README.md&version=GBdevelop). The next new ADR is **DASH-ADR-002**.
+This repository's decisions are numbered DASH-ADR-001 onwards, so they never clash with RepoScanner's ADR numbers. A RepoScanner decision is cited as "RepoScanner ADR-014". RepoScanner's ADR-001 to ADR-019 describe the whole system, the dashboard included, and still apply here: see [RepoScanner's ADR index](https://dev.azure.com/Blacklight-Internal/Lumina/_git/RepoScanner?path=/docs/adr/README.md&version=GBdevelop). The next new ADR is **DASH-ADR-003**.
 
 | ADR | Decision | Status |
 |---|---|---|
 | [DASH-ADR-001](DASH-ADR-001-own-repository-and-own-copy-of-the-data-model.md) | The dashboard has its own repository and its own copy of the data model | Accepted |
+| [DASH-ADR-002](DASH-ADR-002-fluent-ui-blazor.md) | Fluent UI Blazor for the dashboard's components | Accepted |
 
 ## Writing a new ADR
 

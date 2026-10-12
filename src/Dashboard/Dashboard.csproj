@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Shared settings (framework, nullable, usings, warnings) come from /Directory.Build.props -->
+  <PropertyGroup>
+    <!-- From the .NET 10 Blazor template: NavigationManager.NavigateTo during prerendering returns a redirect
+         instead of throwing NavigationException -->
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The UI library: Fluent UI Blazor's components, styles and services (Issue 1 design, decision 5; DASH-ADR-002) -->
+    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" />
+  </ItemGroup>
+
+  <!-- Lets the test project call internal members, such as Program.RunAsync -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dashboard.Tests" />
+  </ItemGroup>
+
+  <!-- The Development settings stay out of the published app, so a deployed app runs on its environment's settings
+       only, as the enqueuer's does -->
+  <ItemGroup>
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+</Project>
