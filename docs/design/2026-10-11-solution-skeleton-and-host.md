@@ -130,7 +130,7 @@ web server starts, pages served
 1. `RunAsync` builds the app, then calls `IStartupValidator.Validate()`, which runs every `ValidateOnStart` registration before anything else. (.NET 11 marks `IStartupValidator` obsolete in favour of `IAsyncStartupValidator`; with warnings as errors, moving to .NET 11 means switching to it.) An `OptionsValidationException` is caught as in the enqueuer: `Invalid configuration, dashboard not started: {ValidationFailures}`, exit 2.
 2. `SchemaCheck.CheckAsync` asks `IMigrationHistory` for the newest migration. `SqlMigrationHistory` runs `SELECT TOP 1 MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId DESC` through a context from the factory. EF Core's migration IDs start with a timestamp, so the newest sorts last. A `SqlException` on connecting throws `ScanDatabaseUnavailableException`.
 3. No row, or SQL Server's error 208 (the table does not exist), throws `ScanDatabaseSchemaException` for "no migrations are applied". A different ID throws it for "the database is at migration X". The lines are decision 12's.
-*After #96, 2026-10-12: the newest migration is read with EF Core's `GetAppliedMigrationsAsync`, which returns nothing when the table does not exist, rather than the `SELECT` and SQL Server error 208 described above. The behaviour is the same, and it can be tested against SQLite. A database that does not exist is also reported as having no migrations, since EF Core treats it as not there, and the line's advice, to run RepoScanner's `dotnet ef database update`, creates it.*
+*After #96, 2026-10-12: the newest migration is read with EF Core's `GetAppliedMigrationsAsync`, which returns nothing when the table does not exist, rather than the `SELECT` and SQL Server error 208 described above. The behaviour is the same, and it can be tested against SQLite. A database that does not exist, or that the login cannot open (SQL Server error 4060), is also reported as having no migrations, since EF Core treats both as not there. After the final review, the line names all three causes: `no migrations are applied to {Database}: it has none, does not exist, or this login cannot open it. Run RepoScanner's dotnet ef database update, or give this login access to it`.*
 
 4. Only then does `RunAsync` call `app.RunAsync()`. On success it logs `Scan database {Server}/{Database} at migration {MigrationId}`.
 
@@ -149,6 +149,8 @@ The page sits in the Fluent layout: a header reading "Code Repo Analysis", a nav
 | Always | "Scan now sends to scan-ondemand", from `QueueOptions.Name`. The queue is not contacted (decision 13) |
 
 A database that fails after start-up is the "read fails" row. Reloading the page tries again.
+
+*After the final review, 2026-10-12: a page view renders twice, prerendered on the server and again when the browser's circuit connects. The page streams its loading state while prerendering reads (`[StreamRendering]`), so the browser shows the spinner at once rather than a blank page, and it persists what it found for the second render (`PersistentComponentState`), so one page view reads the database once and logs at most one Error line. Checked in the Browser pane: one read per page view.*
 
 ## Settings
 

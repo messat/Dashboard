@@ -82,7 +82,7 @@ Before serving anything, the app checks the scan database: it must be reachable,
 
 ```
 Scan database unreachable, dashboard not started: .\NOSUCHINSTANCE/RepoScanner: A network-related or instance-specific error occurred while establishing a connection to SQL Server. ...
-Scan database schema does not match, dashboard not started: no migrations are applied to master. Run RepoScanner's dotnet ef database update first
+Scan database schema does not match, dashboard not started: no migrations are applied to master: it has none, does not exist, or this login cannot open it. Run RepoScanner's dotnet ef database update, or give this login access to it
 ```
 
 **When RepoScanner adds a migration**, the dashboard stops with `the database is at migration X; the dashboard was written for Y`. Read RepoScanner's new migration, change any table or column in `src/Dashboard/Data` that it touches, then set `ScanDatabaseSchema.ExpectedMigration` to the new migration's ID.

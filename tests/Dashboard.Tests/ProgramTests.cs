@@ -123,6 +123,30 @@ namespace Dashboard.Tests
             }
         }
 
+        // With a slow database the browser gets the spinner at once and the count when the read finishes, in the same
+        // response, rather than a blank page for as long as the read takes (final review, Important 2)
+        [Test]
+        public async Task RunAsync_WhenTheReadIsSlow_StreamsTheSpinnerThenTheCount()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeRepositoryQueries slow = new FakeRepositoryQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return 7;
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFakes(result, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), slow)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+                Assert.That(result.Body, Does.Contain("Reading the scan database"));
+                Assert.That(result.Body, Does.Contain("Scan database: 7 repositories"));
+                Assert.That(result.Body.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(result.Body.IndexOf("Scan database: 7 repositories", StringComparison.Ordinal)));
+            }
+        }
+
         // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1
         // (Issue 1 design, decisions 10 to 12)
         [Test]
@@ -163,6 +187,26 @@ namespace Dashboard.Tests
                 Assert.That(LogLines.Level(lines[0]), Is.EqualTo("Fatal"));
                 Assert.That(LogLines.Message(lines[0]), Does.StartWith("Scan database unreachable, dashboard not started"));
                 Assert.That(LogLines.Message(lines[0]), Does.Contain("A network-related error occurred"));
+                Assert.That(output, Does.Not.Contain("   at "));
+            }
+        }
+
+        // A typo in a number in the connection string is a wrong setting like any other: one line, exit 2, no stack trace
+        // (final review, Important 1)
+        [Test]
+        public async Task RunAsync_WithAWordWhereTheConnectionStringWantsANumber_WritesOneLineAndReturnsTwo()
+        {
+            int exitCode = 0;
+            string[] args = With("--Dashboard:Database:ConnectionString", @"Server=.\SQLEXPRESS;Database=RepoScanner;Connect Timeout=30s");
+
+            string output = await CaptureConsoleAsync(async () => exitCode = await RunAsync(args, Fakes(probe: null)));
+
+            IReadOnlyList<JsonElement> lines = LogLines.Read(output);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.EqualTo(ExitCodes.InvalidConfiguration));
+                Assert.That(lines, Has.Count.EqualTo(1));
+                Assert.That(LogLines.Message(lines[0]), Does.StartWith("Invalid configuration, dashboard not started"));
                 Assert.That(output, Does.Not.Contain("   at "));
             }
         }

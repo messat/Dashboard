@@ -26,8 +26,11 @@ namespace Dashboard.Data
 
             if (newest is null)
             {
+                // EF Core answers the same for a database with no migrations, one that does not exist, and one this login
+                // cannot open (SQL Server error 4060), so the line names all three
                 throw new ScanDatabaseSchemaException(
-                    $"no migrations are applied to {_options.DatabaseName()}. Run RepoScanner's dotnet ef database update first");
+                    $"no migrations are applied to {_options.DatabaseName()}: it has none, does not exist, or this login cannot open it. "
+                    + "Run RepoScanner's dotnet ef database update, or give this login access to it");
             }
 
             if (newest != ScanDatabaseSchema.ExpectedMigration)

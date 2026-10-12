@@ -48,6 +48,22 @@ namespace Dashboard.Tests.Configuration
             }
         }
 
+        // A word where SQL Server expects a number makes SqlConnectionStringBuilder throw FormatException, not
+        // ArgumentException: still a wrong setting, one line and exit 2 (final review, Important 1)
+        [TestCase(@"Server=.\SQLEXPRESS;Database=RepoScanner;Connect Timeout=abc")]
+        [TestCase(@"Server=.\SQLEXPRESS;Database=RepoScanner;Command Timeout=30s")]
+        [TestCase(@"Server=.\SQLEXPRESS;Database=RepoScanner;Max Pool Size=lots")]
+        public void Validate_WithAWordWhereANumberGoes_Fails(string connectionString)
+        {
+            ValidateOptionsResult result = _validator.Validate(null, new DatabaseOptions { ConnectionString = connectionString });
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Failed, Is.True);
+                Assert.That(result.FailureMessage, Does.Contain("Dashboard:Database:ConnectionString is not a SQL Server connection string."));
+            }
+        }
+
         [Test]
         public void Validate_WithoutAServer_Fails()
         {

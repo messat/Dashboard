@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Bunit;
+using Bunit.TestDoubles;
 using Dashboard.Components.Pages;
 using Dashboard.Configuration;
 using Dashboard.Data;
@@ -135,13 +136,102 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Prerendering reads the database and persists what it found, so the interactive render that follows uses it
+        // rather than reading again: one read per page view (final review, Important 2)
+        [Test]
+        public void Render_WithACountPersistedByPrerendering_DoesNotReadAgain()
+        {
+            FakeRepositoryQueries queries = new FakeRepositoryQueries(() => Task.FromResult(99));
+            using (BunitContext context = HomeContext(queries, out BunitPersistentComponentState state))
+            {
+                state.Persist(Home.PersistedStateKey, new Home.PersistedState(7, ReadFailed: false));
+
+                IRenderedComponent<Home> home = context.Render<Home>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(home), Does.Contain("Scan database: 7 repositories"));
+                    Assert.That(queries.Calls, Is.Zero);
+                }
+            }
+        }
+
+        // A read that failed while prerendering is shown, not tried again, so one page view logs one Error line
+        [Test]
+        public void Render_WithAFailurePersistedByPrerendering_ShowsTheErrorBarWithoutReadingAgain()
+        {
+            FakeRepositoryQueries queries = new FakeRepositoryQueries(() => Task.FromResult(7));
+            using (BunitContext context = HomeContext(queries, out BunitPersistentComponentState state))
+            {
+                state.Persist(Home.PersistedStateKey, new Home.PersistedState(RepositoryCount: null, ReadFailed: true));
+
+                IRenderedComponent<Home> home = context.Render<Home>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(home), Does.Contain("Can't read the scan database right now. The error is in the log"));
+                    Assert.That(queries.Calls, Is.Zero);
+                }
+            }
+        }
+
+        // A state persisted before the read finished holds neither a count nor a failure: the page reads for itself
+        // rather than showing the spinner for good
+        [Test]
+        public void Render_WithAnUnfinishedReadPersisted_ReadsForItself()
+        {
+            FakeRepositoryQueries queries = new FakeRepositoryQueries(() => Task.FromResult(7));
+            using (BunitContext context = HomeContext(queries, out BunitPersistentComponentState state))
+            {
+                state.Persist(Home.PersistedStateKey, new Home.PersistedState(RepositoryCount: null, ReadFailed: false));
+
+                IRenderedComponent<Home> home = context.Render<Home>();
+
+                home.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(TextOf(home), Does.Contain("Scan database: 7 repositories"));
+                        Assert.That(queries.Calls, Is.EqualTo(1));
+                    }
+                });
+            }
+        }
+
+        [Test]
+        public void Render_WhenTheStateIsPersisted_SavesTheCount()
+        {
+            using (BunitContext context = HomeContext(new FakeRepositoryQueries(() => Task.FromResult(7)), out BunitPersistentComponentState state))
+            {
+                IRenderedComponent<Home> home = context.Render<Home>();
+                home.WaitForAssertion(() => Assert.That(TextOf(home), Does.Contain("Scan database: 7 repositories")));
+
+                state.TriggerOnPersisting();
+
+                bool found = state.TryTake(Home.PersistedStateKey, out Home.PersistedState? saved);
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(found, Is.True);
+                    Assert.That(saved, Is.EqualTo(new Home.PersistedState(7, ReadFailed: false)));
+                }
+            }
+        }
+
         // Fluent's context with the page's three services: the queries, the queue settings and a logger
         private static BunitContext HomeContext(FakeRepositoryQueries queries)
+        {
+            return HomeContext(queries, out _);
+        }
+
+        // As above, with the persisted component state the page reads from and writes to, so a test can play the part
+        // of prerendering
+        private static BunitContext HomeContext(FakeRepositoryQueries queries, out BunitPersistentComponentState state)
         {
             BunitContext context = FluentTestContext.Create();
             context.Services.AddSingleton<IRepositoryQueries>(queries);
             context.Services.AddSingleton(Options.Create(new QueueOptions { Name = "scan-ondemand", ConnectionString = "UseDevelopmentStorage=true" }));
             context.Services.AddSingleton<ILogger<Home>>(NullLogger<Home>.Instance);
+            state = context.AddBunitPersistentComponentState();
             return context;
         }
 

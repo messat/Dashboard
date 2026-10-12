@@ -47,14 +47,15 @@ namespace Dashboard.Configuration
         }
 
         // SQL Server's own reading of a connection string, which makes no network call. It accepts the synonyms Azure's
-        // portal writes, such as Data Source and Initial Catalog.
+        // portal writes, such as Data Source and Initial Catalog. It throws ArgumentException for a string it cannot
+        // split into keywords, and FormatException for a word where a number goes, such as Connect Timeout=30s.
         private static SqlConnectionStringBuilder? TryParse(string connectionString)
         {
             try
             {
                 return new SqlConnectionStringBuilder(connectionString);
             }
-            catch (ArgumentException)
+            catch (Exception exception) when (exception is ArgumentException or FormatException)
             {
                 return null;
             }

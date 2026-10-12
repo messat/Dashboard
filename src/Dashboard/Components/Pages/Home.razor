@@ -1,4 +1,6 @@
 @page "/"
+@attribute [StreamRendering]
+@implements IDisposable
 @using System
 @using System.Threading
 @using Dashboard.Configuration
@@ -8,6 +10,7 @@
 @inject IRepositoryQueries Repositories
 @inject IOptions<QueueOptions> Queue
 @inject ILogger<Home> Logger
+@inject PersistentComponentState ApplicationState
 
 <PageTitle>Code Repo Analysis</PageTitle>
 
@@ -38,11 +41,32 @@ else
 <p>Scan now sends to @Queue.Value.Name</p>
 
 @code {
+    // A page view is rendered twice: prerendered on the server, then again when the browser's circuit connects. The
+    // first render reads the database and persists what it found under this key, and the second takes it, so one page
+    // view reads once and logs at most one Error line (final review, Important 2)
+    internal const string PersistedStateKey = "Dashboard.Home.ScanDatabase";
+
+    public sealed record PersistedState(int? RepositoryCount, bool ReadFailed);
+
     private int? _repositoryCount;
     private bool _readFailed;
+    private PersistingComponentStateSubscription _persisting;
 
     protected override async Task OnInitializedAsync()
     {
+        _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
+
+        // A state from a read that had not finished says nothing, so the page reads for itself rather than showing the
+        // spinner for good
+        if (ApplicationState.TryTakeFromJson<PersistedState>(PersistedStateKey, out PersistedState? restored)
+            && restored is not null
+            && (restored.RepositoryCount is not null || restored.ReadFailed))
+        {
+            _repositoryCount = restored.RepositoryCount;
+            _readFailed = restored.ReadFailed;
+            return;
+        }
+
         try
         {
             _repositoryCount = await Repositories.CountAsync(CancellationToken.None);
@@ -54,5 +78,16 @@ else
             Logger.LogError(exception, "Could not read the scan database for the home page");
             _readFailed = true;
         }
+    }
+
+    private Task PersistAsync()
+    {
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_repositoryCount, _readFailed));
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _persisting.Dispose();
     }
 }

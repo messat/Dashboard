@@ -40,14 +40,19 @@ namespace Dashboard.Tests.Data
                 + "Check src/Dashboard/Data against RepoScanner's migrations, then update ScanDatabaseSchema.ExpectedMigration"));
         }
 
+        // EF Core reports a database this login cannot open (SQL Server error 4060) the same way as one that does not
+        // exist, with no migrations, so the line names all three causes rather than sending someone to run migrations
+        // against a database they only lack access to (final review, Minor 3, graded Important)
         [Test]
-        public void CheckAsync_WithNoMigrationApplied_SaysToApplyRepoScannersFirst()
+        public void CheckAsync_WithNoMigrationApplied_NamesEachCauseAndWhatToDo()
         {
             SchemaCheck check = new SchemaCheck(FakeMigrationHistory.Returning(null), LocalDatabase);
 
             ScanDatabaseSchemaException? exception = Assert.ThrowsAsync<ScanDatabaseSchemaException>(() => check.CheckAsync(CancellationToken.None));
 
-            Assert.That(exception!.Message, Is.EqualTo("no migrations are applied to RepoScanner. Run RepoScanner's dotnet ef database update first"));
+            Assert.That(exception!.Message, Is.EqualTo(
+                "no migrations are applied to RepoScanner: it has none, does not exist, or this login cannot open it. "
+                + "Run RepoScanner's dotnet ef database update, or give this login access to it"));
         }
 
         [Test]
