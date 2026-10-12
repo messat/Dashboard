@@ -1,0 +1,30 @@
+@inherits LayoutComponentBase
+
+@* Fluent v5's layout: the app's name across the top, the nav down the left, the page in the body (Issue 1 design,
+   decision 5). Repositories and the other pages join the nav as each is built. *@
+<FluentLayout>
+    <FluentLayoutItem Area="LayoutArea.Header">
+        <div class="app-title">Code Repo Analysis</div>
+    </FluentLayoutItem>
+
+    <FluentLayoutItem Area="LayoutArea.Navigation" Width="220px">
+        <FluentNav>
+            <FluentNavItem Href="/" Match="NavLinkMatch.All">Home</FluentNavItem>
+        </FluentNav>
+    </FluentLayoutItem>
+
+    <FluentLayoutItem Area="LayoutArea.Content">
+        <div class="page">
+            @Body
+        </div>
+    </FluentLayoutItem>
+</FluentLayout>
+
+@* Hosts the services Fluent's dialogs, tooltips and message bars need; last, as Fluent's README says *@
+<FluentProviders />
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>

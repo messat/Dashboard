@@ -1,0 +1,55 @@
+<Project>
+
+  <!--
+    Central Package Management. Every NuGet package version used anywhere in the
+    repo is set here, once. Each .csproj still lists the packages it uses with
+    <PackageReference Include="..." />, but without a Version attribute.
+    Versions shared with the other apps were copied from the enqueuer's
+    Directory.Packages.props, which copied RepoScanner's, on 2026-10-12.
+    They are not kept in step: a later change to one repository is not carried
+    to the others (DASH-ADR-001).
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <!-- The UI library: Fluent UI Blazor v5, the first stable v5 (Issue 1 design, decisions 5 and 21; DASH-ADR-002) -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components" Version="5.0.0" />
+  </ItemGroup>
+
+  <!-- The scan database: EF Core with the SQL Server provider, for the local SQL Server and Azure SQL Database alike
+       (Issue 1 design, decisions 6 and 9). At RepoScanner's version. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />
+  </ItemGroup>
+
+  <!-- The scan-ondemand queue: Azurite's connection string locally, the app's managed identity in Azure (Issue 1
+       design, decision 14). At the enqueuer's versions. -->
+  <ItemGroup>
+    <PackageVersion Include="Azure.Storage.Queues" Version="12.27.1" />
+    <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+  </ItemGroup>
+
+  <!-- Logging, at the enqueuer's versions (Issue 1 design, decision 17) -->
+  <ItemGroup>
+    <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <!-- RenderedCompactJsonFormatter: one JSON object per line outside Development (RepoScanner ADR-028, DASH-ADR-001) -->
+    <PackageVersion Include="Serilog.Formatting.Compact" Version="3.0.0" />
+  </ItemGroup>
+
+  <!-- Testing -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
+    <PackageVersion Include="NUnit" Version="4.6.1" />
+    <PackageVersion Include="NUnit3TestAdapter" Version="6.3.0" />
+    <PackageVersion Include="NUnit.Analyzers" Version="4.15.0" />
+    <PackageVersion Include="coverlet.msbuild" Version="10.0.1" />
+    <!-- bUnit: renders Razor components in a test, so the pages count towards the coverage gate (Issue 1 design, decision 18) -->
+    <PackageVersion Include="bunit" Version="2.11.3" />
+    <!-- An in-memory SQLite database for the data model's tests, as RepoScanner's tests use (Issue 1 design, decision 18) -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
+  </ItemGroup>
+
+</Project>

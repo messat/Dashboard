@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared settings (framework, nullable, usings, warnings) come from /Directory.Build.props -->
+  <PropertyGroup>
+    <!-- Test projects are never published as NuGet packages -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ASP.NET Core's types (WebApplication, IServer), for the tests that start the app -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets dotnet test discover and run the tests in this project -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <!-- The test framework: [Test], [TestFixture], Assert.That -->
+    <PackageReference Include="NUnit" />
+    <!-- Connects NUnit to dotnet test and Visual Studio Test Explorer -->
+    <PackageReference Include="NUnit3TestAdapter" />
+    <!-- Compile-time checks for common NUnit mistakes -->
+    <PackageReference Include="NUnit.Analyzers" />
+    <!-- Measures code coverage during dotnet test and fails the run below the threshold -->
+    <PackageReference Include="coverlet.msbuild" />
+    <!-- bUnit: renders Razor components in a test (Issue 1 design, decision 18) -->
+    <PackageReference Include="bunit" />
+    <!-- An in-memory SQLite database, so the data model's tests need no SQL Server -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+
+  <!-- The project under test -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Dashboard\Dashboard.csproj" />
+  </ItemGroup>
+
+</Project>
