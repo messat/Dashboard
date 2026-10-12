@@ -18,6 +18,14 @@
     <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components" Version="5.0.0" />
   </ItemGroup>
 
+  <!-- Logging, at the enqueuer's versions (Issue 1 design, decision 17) -->
+  <ItemGroup>
+    <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <!-- RenderedCompactJsonFormatter: one JSON object per line outside Development (RepoScanner ADR-028, DASH-ADR-001) -->
+    <PackageVersion Include="Serilog.Formatting.Compact" Version="3.0.0" />
+  </ItemGroup>
+
   <!-- Testing -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />

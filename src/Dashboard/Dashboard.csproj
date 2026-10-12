@@ -10,6 +10,12 @@
   <ItemGroup>
     <!-- The UI library: Fluent UI Blazor's components, styles and services (Issue 1 design, decision 5; DASH-ADR-002) -->
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" />
+    <!-- Plugs Serilog into the host as the logger behind ILogger<T> -->
+    <PackageReference Include="Serilog.Extensions.Hosting" />
+    <!-- Serilog output to the console (stdout), which App Service collects -->
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <!-- One JSON object per log line outside Development, for Log Analytics (RepoScanner ADR-028) -->
+    <PackageReference Include="Serilog.Formatting.Compact" />
   </ItemGroup>
 
   <!-- Lets the test project call internal members, such as Program.RunAsync -->
