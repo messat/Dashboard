@@ -1,0 +1,6 @@
+/* The spinner and its label on one line, spaced with Fluent's tokens */
+.reading {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+}

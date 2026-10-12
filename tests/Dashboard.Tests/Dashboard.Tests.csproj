@@ -24,6 +24,8 @@
     <PackageReference Include="coverlet.msbuild" />
     <!-- bUnit: renders Razor components in a test (Issue 1 design, decision 18) -->
     <PackageReference Include="bunit" />
+    <!-- An in-memory SQLite database, so the data model's tests need no SQL Server -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
 
   <!-- The project under test -->

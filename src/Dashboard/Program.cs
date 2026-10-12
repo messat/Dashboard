@@ -3,10 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Azure.Storage.Queues;
 using Dashboard.Components;
 using Dashboard.Configuration;
+using Dashboard.Data;
 using Dashboard.Logging;
+using Dashboard.Queue;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -52,7 +56,16 @@ namespace Dashboard
                     // and exit 2, not a page that fails later (Issue 1 design, decision 11)
                     app.Services.GetRequiredService<IStartupValidator>().Validate();
 
+                    // Then the scan database: reachable, and at the migration the dashboard's copy of the model was
+                    // written for (Issue 1 design, decisions 10 to 12; DASH-ADR-001)
+                    string migrationId = await app.Services.GetRequiredService<SchemaCheck>().CheckAsync(shutdown);
+
+                    DatabaseOptions database = app.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+                    QueueOptions queue = app.Services.GetRequiredService<IOptions<QueueOptions>>().Value;
                     app.Logger.LogInformation("Dashboard starting in {EnvironmentName}", app.Environment.EnvironmentName);
+                    // Named by server and database only, never the connection string, which may hold a password
+                    app.Logger.LogInformation("Scan database {DatabaseServer}/{DatabaseName} at migration {MigrationId}", database.ServerName(), database.DatabaseName(), migrationId);
+                    app.Logger.LogInformation("Scan requests go to {QueueName}", queue.Name);
 
                     MapPipeline(app);
 
@@ -75,6 +88,18 @@ namespace Dashboard
                 IEnumerable<string> failures = exception.InnerExceptions.Cast<OptionsValidationException>().SelectMany(inner => inner.Failures);
                 Log.Fatal("Invalid configuration, dashboard not started: {ValidationFailures}", failures);
                 return ExitCodes.InvalidConfiguration;
+            }
+            catch (ScanDatabaseUnavailableException exception)
+            {
+                // The server, the database and the first line of the error: one line, no stack trace (decision 12)
+                Log.Fatal("Scan database unreachable, dashboard not started: {Problem}", exception.Message);
+                return ExitCodes.Failure;
+            }
+            catch (ScanDatabaseSchemaException exception)
+            {
+                // What the database is at and what to do about it: one line, no stack trace (decision 12)
+                Log.Fatal("Scan database schema does not match, dashboard not started: {Problem}", exception.Message);
+                return ExitCodes.Failure;
             }
             catch (Exception exception)
             {
@@ -133,6 +158,33 @@ namespace Dashboard
                 .Bind(builder.Configuration.GetSection(LoggingOptions.SectionName))
                 .ValidateDataAnnotations()
                 .ValidateOnStart();
+
+            // The scan database: Dashboard:Database, checked at start-up like every group (RepoScanner ADR-022)
+            builder.Services.AddOptions<DatabaseOptions>()
+                .Bind(builder.Configuration.GetSection(DatabaseOptions.SectionName))
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
+
+            // The scan-ondemand queue: Dashboard:Queue, checked the same way
+            builder.Services.AddOptions<QueueOptions>()
+                .Bind(builder.Configuration.GetSection(QueueOptions.SectionName))
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
+
+            // The dashboard's own copy of the scan database's model (DASH-ADR-001). A factory, so each query makes a
+            // short-lived context rather than one living as long as a user's circuit (Issue 1 design, decision 9).
+            builder.Services.AddDbContextFactory<DashboardDbContext>((services, database) =>
+                database.UseSqlServer(services.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
+            builder.Services.AddSingleton<IRepositoryQueries, RepositoryQueries>();
+
+            // The start-up check that the database is at the migration the model was written for (decision 10)
+            builder.Services.AddSingleton<IMigrationHistory, SqlMigrationHistory>();
+            builder.Services.AddSingleton<SchemaCheck>();
+
+            // The queue Scan now sends to: Azurite's connection string locally, the app's managed identity in Azure
+            // (Issue 1 design, decision 14). Building the client makes no network call; nothing contacts the queue
+            // until Scan now sends (decision 13).
+            builder.Services.AddSingleton<QueueClient>(services => QueueClients.Create(services.GetRequiredService<IOptions<QueueOptions>>().Value));
 
             // Blazor Server: every page is interactive over the user's SignalR circuit (Issue 1 design, decision 4)
             builder.Services.AddRazorComponents()

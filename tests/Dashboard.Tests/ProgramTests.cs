@@ -6,6 +6,8 @@ using System.Net;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Dashboard.Data;
+using Dashboard.Tests.Data;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -15,11 +17,15 @@ namespace Dashboard.Tests
     public class ProgramTests
     {
         // Every run names its environment on the command line, so a shell's ASPNETCORE_ENVIRONMENT cannot bring in
-        // appsettings.Development.json, and listens on a free port on this machine only
+        // appsettings.Development.json, and listens on a free port on this machine only. The database is never
+        // contacted: the runs that get past the settings use fakes for the migration history and the queries.
         private static readonly string[] ValidArgs =
         {
             "--environment", "Test",
-            "--urls", "http://127.0.0.1:0"
+            "--urls", "http://127.0.0.1:0",
+            "--Dashboard:Database:ConnectionString", @"Server=.\NOSUCHINSTANCE;Database=RepoScanner;Trusted_Connection=True;TrustServerCertificate=True",
+            "--Dashboard:Queue:Name", "scan-test",
+            "--Dashboard:Queue:ConnectionString", "UseDevelopmentStorage=true"
         };
 
         [Test]
@@ -28,7 +34,7 @@ namespace Dashboard.Tests
             ProbeResult result = new ProbeResult();
             int exitCode = 0;
 
-            await CaptureConsoleAsync(async () => exitCode = await RunAsync(ValidArgs, services => HomePageProbe.Register(services, result)));
+            await CaptureConsoleAsync(async () => exitCode = await RunAsync(ValidArgs, Fakes(result)));
 
             using (Assert.EnterMultipleScope())
             {
@@ -38,6 +44,7 @@ namespace Dashboard.Tests
                 Assert.That(result.Body, Does.Contain("Code Repo Analysis"));
                 Assert.That(result.Body, Does.Contain("Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css"));
                 Assert.That(result.Body, Does.Not.Contain("bootstrap"));
+                Assert.That(result.Body, Does.Contain("Scan database: 7 repositories"));
             }
         }
 
@@ -47,7 +54,7 @@ namespace Dashboard.Tests
         {
             int exitCode = 0;
 
-            string output = await CaptureConsoleAsync(async () => exitCode = await RunAsync(With("--Dashboard:Logging:Format", "Xml"), configureServices: null));
+            string output = await CaptureConsoleAsync(async () => exitCode = await RunAsync(With("--Dashboard:Logging:Format", "Xml"), Fakes(probe: null)));
 
             IReadOnlyList<JsonElement> lines = LogLines.Read(output);
             using (Assert.EnterMultipleScope())
@@ -65,7 +72,7 @@ namespace Dashboard.Tests
         [Test]
         public async Task RunAsync_OutsideDevelopment_WritesEveryLineAsJson()
         {
-            string output = await CaptureConsoleAsync(() => RunAsync(ValidArgs, services => HomePageProbe.Register(services, new ProbeResult())));
+            string output = await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(new ProbeResult())));
 
             IReadOnlyList<JsonElement> lines = LogLines.Read(output);
             Assert.That(lines.Any(line => LogLines.Message(line).StartsWith("Dashboard starting in", StringComparison.Ordinal)
@@ -75,9 +82,7 @@ namespace Dashboard.Tests
         [Test]
         public async Task RunAsync_InDevelopment_WritesText()
         {
-            string[] args = { "--environment", "Development", "--urls", "http://127.0.0.1:0" };
-
-            string output = await CaptureConsoleAsync(() => RunAsync(args, services => HomePageProbe.Register(services, new ProbeResult())));
+            string output = await CaptureConsoleAsync(() => RunAsync(With("--environment", "Development"), Fakes(new ProbeResult())));
 
             string[] lines = NonEmptyLines(output);
             using (Assert.EnterMultipleScope())
@@ -92,17 +97,149 @@ namespace Dashboard.Tests
         [Test]
         public async Task RunAsync_WhenStarted_LogsTheAddressItListensOn()
         {
-            string output = await CaptureConsoleAsync(() => RunAsync(ValidArgs, services => HomePageProbe.Register(services, new ProbeResult())));
+            string output = await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(new ProbeResult())));
 
             IReadOnlyList<JsonElement> lines = LogLines.Read(output);
             Assert.That(lines.Any(line => LogLines.Message(line).StartsWith("Now listening on", StringComparison.Ordinal)
                 && (LogLines.Value(line, "address") ?? string.Empty).StartsWith("http://127.0.0.1:", StringComparison.Ordinal)), Is.True, output);
         }
 
+        // The scan database checked at start-up: its address, the migration it is at, and the queue Scan now sends to
+        // are logged before anything is served (Issue 1 design, Start-up checks)
+        [Test]
+        public async Task RunAsync_WhenStarted_LogsTheDatabaseItsMigrationAndTheQueue()
+        {
+            string output = await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(new ProbeResult())));
+
+            IReadOnlyList<JsonElement> lines = LogLines.Read(output);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(lines.Any(line => LogLines.Message(line).StartsWith("Scan database", StringComparison.Ordinal)
+                    && LogLines.Value(line, "DatabaseServer") == @".\NOSUCHINSTANCE"
+                    && LogLines.Value(line, "DatabaseName") == "RepoScanner"
+                    && LogLines.Value(line, "MigrationId") == ScanDatabaseSchema.ExpectedMigration), Is.True, output);
+                Assert.That(lines.Any(line => LogLines.Message(line).StartsWith("Scan requests go to", StringComparison.Ordinal)
+                    && LogLines.Value(line, "QueueName") == "scan-test"), Is.True, output);
+            }
+        }
+
+        // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1
+        // (Issue 1 design, decisions 10 to 12)
+        [Test]
+        public async Task RunAsync_WhenTheSchemaDoesNotMatch_WritesOneLineAndReturnsOne()
+        {
+            int exitCode = 0;
+            Action<IServiceCollection> fakes = WithFakes(probe: null, FakeMigrationHistory.Returning("20261001000000_AddSuppressionIndex"), SevenRepositories());
+
+            string output = await CaptureConsoleAsync(async () => exitCode = await RunAsync(ValidArgs, fakes));
+
+            IReadOnlyList<JsonElement> lines = LogLines.Read(output);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.EqualTo(ExitCodes.Failure));
+                Assert.That(lines, Has.Count.EqualTo(1));
+                Assert.That(LogLines.Level(lines[0]), Is.EqualTo("Fatal"));
+                Assert.That(LogLines.Message(lines[0]), Does.StartWith("Scan database schema does not match, dashboard not started"));
+                Assert.That(LogLines.Message(lines[0]), Does.Contain("20261001000000_AddSuppressionIndex"));
+                Assert.That(LogLines.Message(lines[0]), Does.Contain(ScanDatabaseSchema.ExpectedMigration));
+                Assert.That(output, Does.Not.Contain("   at "));
+            }
+        }
+
+        [Test]
+        public async Task RunAsync_WhenTheDatabaseIsUnreachable_WritesOneLineAndReturnsOne()
+        {
+            int exitCode = 0;
+            ScanDatabaseUnavailableException unreachable = new ScanDatabaseUnavailableException(@".\NOSUCHINSTANCE/RepoScanner: A network-related error occurred", new InvalidOperationException("inner"));
+            Action<IServiceCollection> fakes = WithFakes(probe: null, FakeMigrationHistory.Throwing(unreachable), SevenRepositories());
+
+            string output = await CaptureConsoleAsync(async () => exitCode = await RunAsync(ValidArgs, fakes));
+
+            IReadOnlyList<JsonElement> lines = LogLines.Read(output);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.EqualTo(ExitCodes.Failure));
+                Assert.That(lines, Has.Count.EqualTo(1));
+                Assert.That(LogLines.Level(lines[0]), Is.EqualTo("Fatal"));
+                Assert.That(LogLines.Message(lines[0]), Does.StartWith("Scan database unreachable, dashboard not started"));
+                Assert.That(LogLines.Message(lines[0]), Does.Contain("A network-related error occurred"));
+                Assert.That(output, Does.Not.Contain("   at "));
+            }
+        }
+
+        // Anything unexpected is logged with its full exception, so it can be diagnosed, and exits 1
+        [Test]
+        public async Task RunAsync_WhenSomethingUnexpectedFails_LogsItInFullAndReturnsOne()
+        {
+            int exitCode = 0;
+            Action<IServiceCollection> fakes = WithFakes(probe: null, FakeMigrationHistory.Throwing(new InvalidOperationException("A bug")), SevenRepositories());
+
+            string output = await CaptureConsoleAsync(async () => exitCode = await RunAsync(ValidArgs, fakes));
+
+            IReadOnlyList<JsonElement> lines = LogLines.Read(output);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.EqualTo(ExitCodes.Failure));
+                Assert.That(lines, Has.Count.EqualTo(1));
+                Assert.That(LogLines.Level(lines[0]), Is.EqualTo("Fatal"));
+                Assert.That(LogLines.Message(lines[0]), Is.EqualTo("Dashboard failed"));
+                Assert.That(LogLines.Value(lines[0], "@x"), Does.Contain("InvalidOperationException: A bug"));
+            }
+        }
+
+        // Each settings group is checked on its own, so two wrong at once still make one line (as the enqueuer). Both
+        // are blanked on the command line, since appsettings.json gives the queue a name and a developer's environment
+        // may hold the connection string.
+        [Test]
+        public async Task RunAsync_WithTwoSettingsMissing_WritesOneLineAndReturnsTwo()
+        {
+            int exitCode = 0;
+            string[] args = With("--Dashboard:Database:ConnectionString", "", "--Dashboard:Queue:Name", "");
+
+            string output = await CaptureConsoleAsync(async () => exitCode = await RunAsync(args, Fakes(probe: null)));
+
+            IReadOnlyList<JsonElement> lines = LogLines.Read(output);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(exitCode, Is.EqualTo(ExitCodes.InvalidConfiguration));
+                Assert.That(lines, Has.Count.EqualTo(1));
+                Assert.That(LogLines.Message(lines[0]), Does.StartWith("Invalid configuration, dashboard not started"));
+                Assert.That(LogLines.Message(lines[0]), Does.Contain("Dashboard:Database:ConnectionString is required"));
+                Assert.That(LogLines.Message(lines[0]), Does.Contain("QueueOptions"));
+            }
+        }
+
         // ValidArgs followed by extra settings: a repeated key's last value wins, for the host and the start-up logger
         private static string[] With(params string[] extra)
         {
             return ValidArgs.Concat(extra).ToArray();
+        }
+
+        // The probe, when given, and fakes for the migration history and the queries, so no run reaches a database
+        private static Action<IServiceCollection> WithFakes(ProbeResult? probe, IMigrationHistory history, IRepositoryQueries queries)
+        {
+            return services =>
+            {
+                if (probe is not null)
+                {
+                    HomePageProbe.Register(services, probe);
+                }
+
+                // Registered after Program's own, so these are the ones resolved
+                services.AddSingleton<IMigrationHistory>(history);
+                services.AddSingleton<IRepositoryQueries>(queries);
+            };
+        }
+
+        // The usual fakes: the database at the expected migration, with seven repositories, as the local one has
+        private static Action<IServiceCollection> Fakes(ProbeResult? probe)
+        {
+            return WithFakes(probe, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), SevenRepositories());
+        }
+
+        private static FakeRepositoryQueries SevenRepositories()
+        {
+            return new FakeRepositoryQueries(() => Task.FromResult(7));
         }
 
         // Program.RunAsync with a timeout that only stops a run that hangs: a probe stops a run that serves

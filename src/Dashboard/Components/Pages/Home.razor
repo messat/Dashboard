@@ -1,5 +1,58 @@
 @page "/"
+@using System
+@using System.Threading
+@using Dashboard.Configuration
+@using Dashboard.Data
+@using Microsoft.Extensions.Logging
+@using Microsoft.Extensions.Options
+@inject IRepositoryQueries Repositories
+@inject IOptions<QueueOptions> Queue
+@inject ILogger<Home> Logger
 
 <PageTitle>Code Repo Analysis</PageTitle>
 
 <h1>Home</h1>
+
+@* One read of the scan database, proving the wiring Scan now builds on (Issue 1 design, The home page) *@
+@if (_readFailed)
+{
+    <FluentMessageBar Intent="MessageBarIntent.Error">Can't read the scan database right now. The error is in the log.</FluentMessageBar>
+}
+else if (_repositoryCount is null)
+{
+    <p class="reading">
+        <FluentSpinner />
+        <span>Reading the scan database</span>
+    </p>
+}
+else if (_repositoryCount == 0)
+{
+    <p>Scan database: 0 repositories. The scanner adds a repository the first time it scans it.</p>
+}
+else
+{
+    <p>Scan database: @_repositoryCount @(_repositoryCount == 1 ? "repository" : "repositories")</p>
+}
+
+@* From the settings: the queue is not contacted until Scan now sends (Issue 1 design, decision 13) *@
+<p>Scan now sends to @Queue.Value.Name</p>
+
+@code {
+    private int? _repositoryCount;
+    private bool _readFailed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _repositoryCount = await Repositories.CountAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // A database that fails after start-up: say so on the page and keep the circuit, rather than ending it.
+            // Reloading the page reads again.
+            Logger.LogError(exception, "Could not read the scan database for the home page");
+            _readFailed = true;
+        }
+    }
+}

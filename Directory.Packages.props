@@ -18,6 +18,19 @@
     <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components" Version="5.0.0" />
   </ItemGroup>
 
+  <!-- The scan database: EF Core with the SQL Server provider, for the local SQL Server and Azure SQL Database alike
+       (Issue 1 design, decisions 6 and 9). At RepoScanner's version. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.12" />
+  </ItemGroup>
+
+  <!-- The scan-ondemand queue: Azurite's connection string locally, the app's managed identity in Azure (Issue 1
+       design, decision 14). At the enqueuer's versions. -->
+  <ItemGroup>
+    <PackageVersion Include="Azure.Storage.Queues" Version="12.27.1" />
+    <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+  </ItemGroup>
+
   <!-- Logging, at the enqueuer's versions (Issue 1 design, decision 17) -->
   <ItemGroup>
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />
@@ -35,6 +48,8 @@
     <PackageVersion Include="coverlet.msbuild" Version="10.0.1" />
     <!-- bUnit: renders Razor components in a test, so the pages count towards the coverage gate (Issue 1 design, decision 18) -->
     <PackageVersion Include="bunit" Version="2.11.3" />
+    <!-- An in-memory SQLite database for the data model's tests, as RepoScanner's tests use (Issue 1 design, decision 18) -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
   </ItemGroup>
 
 </Project>
