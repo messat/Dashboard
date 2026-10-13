@@ -48,6 +48,8 @@
     <PackageVersion Include="coverlet.msbuild" Version="10.0.1" />
     <!-- bUnit: renders Razor components in a test, so the pages count towards the coverage gate (Issue 1 design, decision 18) -->
     <PackageVersion Include="bunit" Version="2.11.3" />
+    <!-- FakeLogger: records log lines so a test can check one was written (Issue 2 plan, Task 2). At the enqueuer's version -->
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="10.10.0" />
     <!-- An in-memory SQLite database for the data model's tests, as RepoScanner's tests use (Issue 1 design, decision 18) -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
   </ItemGroup>
