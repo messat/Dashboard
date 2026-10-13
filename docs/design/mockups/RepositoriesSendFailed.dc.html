@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Repositories, Scan now send failed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#9D2F84}a:hover{color:#771F62}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #FAFAFA; color: #242424; font-family: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="height: 48px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 8px; background: #FFFFFF; border-bottom: 1px solid #E0E0E0; position: relative">
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Collapse navigation" aria-expanded="true" style="width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #424242; cursor: pointer; display: inline-flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #242424"><span style="width: 24px; height: 24px; border-radius: 4px; background: {{accent}}; display: inline-flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 13.5 3.5v4c0 3.2-2.3 5.6-5.5 7-3.2-1.4-5.5-3.8-5.5-7v-4z"/><path d="m5.5 8 1.8 1.8L10.8 6"/></svg></span><span style="font-weight: 600; font-size: 16px">Code Repo Analysis</span></a>
+</div>
+<a href="Main.dc.html" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center"><img src="blacklight-logo.png" alt="Blacklight Software" style="height: 30px; width: auto; display: block"></a>
+<div style="width: 32px; height: 32px; border-radius: 16px" aria-hidden="true"></div>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1 0 auto">
+<nav aria-label="Main" style="flex: 0 0 240px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #E0E0E0; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px">
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 7.5 8 2.5l6 5V14H9.5v-4h-3v4H2z"/></svg>Home</a>
+<a href="Repositories.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; background: #EBEBEB; color: {{accent}}; text-decoration: none; font-weight: 600; box-shadow: inset 3px 0 0 {{accent}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9"/><path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>Repositories</a>
+<a href="Findings.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 13.5 3.5v4c0 3.2-2.3 5.6-5.5 7-3.2-1.4-5.5-3.8-5.5-7v-4z"/><path d="M8 5v3.5M8 11h.01"/></svg>Findings</a>
+<a href="ScanActivity.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5v2.5H5"/><path d="M8 5v3.5l2 1.5"/></svg>Scan activity</a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Repositories</h1>
+<p style="margin: 0; color: #616161">Every repository the scanner has seen, its last scan and what is still open. Click a row to see its findings.</p>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; width: 280px; max-width: 100%; box-sizing: border-box; padding: 0 10px; background: #FFFFFF; border: 1px solid #D1D1D1; border-bottom-color: #616161; border-radius: 4px; position: relative">
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>
+<label for="repo-search" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search repositories</label>
+<input id="repo-search" type="search" placeholder="Search by name or project" style="flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: #242424">
+</div>
+<span style="font-size: 12px; line-height: 16px; color: #616161">7 repositories</span>
+</div>
+
+<div role="alert" style="display: flex; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 10px 16px; background: #FDF3F4; border: 1px solid #962040; border-radius: 4px; color: #242424">
+<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="#962040" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 4.5v4M8 11h.01"/></svg>
+<span><span style="font-weight: 600">Couldn't send the scan request.</span> The error is in the log.</span>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 960px">
+<thead>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0; color: #424242; text-align: left">
+<th scope="col" aria-sort="ascending" style="padding: 0 12px; font-weight: 600"><span style="display: inline-flex; align-items: center; gap: 6px">Repository<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4"/></svg></span></th>
+<th scope="col" style="padding: 0 12px; font-weight: 600">Default branch</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600">Last scan</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600">Open findings</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600; width: 120px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Scan now</span></th>
+</tr>
+</thead>
+<tbody>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 4px 12px"><a href="Findings.dc.html" title="Azure DevOps ID 3f2a9c1e-5b7d-4e8a-9c21-7d6f0b2a4c15" style="display: flex; flex-direction: column; text-decoration: none; color: #242424"><span style="font-weight: 600">victim-repo</span><span style="font-size: 12px; line-height: 14px; color: #616161">Lumina</span></a></td>
+<td style="padding: 0 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">main</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #107C10; color: #FFFFFF">Completed</span><span title="2026-10-12 02:00 UTC" style="color: #616161">7 h ago</span></span></td>
+<td style="padding: 0 12px"><span style="display: inline-flex; gap: 4px; flex-wrap: wrap"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #962040; color: #FFFFFF">2 Critical</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">5 High</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">3 Medium</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">1 Low</span></span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-weight: 600; cursor: pointer; outline: 2px solid {{accent}}; outline-offset: 1px">Scan now</button></td>
+</tr>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 4px 12px"><a href="Findings.dc.html" title="Azure DevOps ID 8b7d41c2-0f3e-4a6b-b2d9-1c5e8f7a3d90" style="display: flex; flex-direction: column; text-decoration: none; color: #242424"><span style="font-weight: 600">victim-repo</span><span style="font-size: 12px; line-height: 14px; color: #616161">Sandbox</span></a></td>
+<td style="padding: 0 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">main</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #107C10; color: #FFFFFF">Completed</span><span title="2026-10-12 02:03 UTC" style="color: #616161">7 h ago</span></span></td>
+<td style="padding: 0 12px"><span style="display: inline-flex; gap: 4px; flex-wrap: wrap"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #962040; color: #FFFFFF">1 Critical</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">2 High</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">1 Medium</span></span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-weight: 600; cursor: pointer">Scan now</button></td>
+</tr>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 4px 12px"><a href="Findings.dc.html" title="Azure DevOps ID c1d2e3f4-9a8b-4c7d-8e6f-5a4b3c2d1e0f" style="display: flex; flex-direction: column; text-decoration: none; color: #242424"><span style="font-weight: 600">Lumina.Api</span><span style="font-size: 12px; line-height: 14px; color: #616161">Lumina</span></a></td>
+<td style="padding: 0 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">develop</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #107C10; color: #FFFFFF">Completed</span><span title="2026-10-12 02:04 UTC" style="color: #616161">7 h ago</span></span></td>
+<td style="padding: 0 12px"><span style="display: inline-flex; gap: 4px; flex-wrap: wrap"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">1 High</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">2 Medium</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">2 Low</span></span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-weight: 600; cursor: pointer">Scan now</button></td>
+</tr>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 4px 12px"><a href="Findings.dc.html" title="Azure DevOps ID 7e6d5c4b-3a29-4180-9f8e-7d6c5b4a3928" style="display: flex; flex-direction: column; text-decoration: none; color: #242424"><span style="font-weight: 600">Lumina.Web</span><span style="font-size: 12px; line-height: 14px; color: #616161">Lumina</span></a></td>
+<td style="padding: 0 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">develop</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #962040; color: #FFFFFF">Failed</span><span title="2026-10-12 02:05 UTC" style="color: #616161">7 h ago</span></span></td>
+<td style="padding: 0 12px"><span style="display: inline-flex; gap: 4px; flex-wrap: wrap"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">1 Medium</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">3 Low</span></span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-weight: 600; cursor: pointer">Scan now</button></td>
+</tr>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 4px 12px"><a href="Findings.dc.html" title="Azure DevOps ID 2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d" style="display: flex; flex-direction: column; text-decoration: none; color: #242424"><span style="font-weight: 600">Enqueuer</span><span style="font-size: 12px; line-height: 14px; color: #616161">Lumina</span></a></td>
+<td style="padding: 0 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">develop</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #107C10; color: #FFFFFF">Completed</span><span title="2026-10-03 02:01 UTC" style="color: #616161">9 d ago</span></span></td>
+<td style="padding: 0 12px"><span style="display: inline-flex; gap: 4px; flex-wrap: wrap"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">1 Low</span></span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-weight: 600; cursor: pointer">Scan now</button></td>
+</tr>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 4px 12px"><a href="Findings.dc.html" title="Azure DevOps ID 9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a" style="display: flex; flex-direction: column; text-decoration: none; color: #242424"><span style="font-weight: 600">RepoScanner</span><span style="font-size: 12px; line-height: 14px; color: #616161">Lumina</span></a></td>
+<td style="padding: 0 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">develop</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">PartiallyCompleted</span><span title="2026-10-12 02:07 UTC" style="color: #616161">7 h ago</span></span></td>
+<td style="padding: 0 12px; color: #616161">No open findings</td>
+<td style="padding: 0 12px"><button type="button" style="height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-weight: 600; cursor: pointer">Scan now</button></td>
+</tr>
+<tr style="height: 36px">
+<td style="padding: 4px 12px"><a href="Findings.dc.html" title="Azure DevOps ID 4d5e6f7a-8b9c-4d0e-af12-3b4c5d6e7f80" style="display: flex; flex-direction: column; text-decoration: none; color: #242424"><span style="font-weight: 600">Dashboard</span><span style="font-size: 12px; line-height: 14px; color: #616161">Lumina</span></a></td>
+<td style="padding: 0 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">develop</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #107C10; color: #FFFFFF">Completed</span><span title="2026-10-12 02:09 UTC" style="color: #616161">7 h ago</span></span></td>
+<td style="padding: 0 12px; color: #616161">No open findings</td>
+<td style="padding: 0 12px"><button type="button" style="height: 32px; padding: 0 12px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-weight: 600; cursor: pointer">Scan now</button></td>
+</tr>
+</tbody>
+</table>
+</div>
+
+</main>
+</div>
+
+<footer style="height: 32px; box-sizing: border-box; display: flex; align-items: center; padding: 0 20px; background: #F5F5F5; border-top: 1px solid #E0E0E0; color: #616161; font-size: 12px; line-height: 16px">Scan database: 7 repositories · Scan now sends to scan-ondemand</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#9D2F84","options":["#9D2F84","#0F6CBD","#107C10"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#9D2F84' };
+}
+}
+</script>
+</body>
+</html>

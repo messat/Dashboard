@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App shell, annotated</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#9D2F84}a:hover{color:#771F62}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #FAFAFA; color: #242424; font-family: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="height: 48px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 8px; background: #FFFFFF; border-bottom: 1px solid #E0E0E0; position: relative">
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Collapse navigation" aria-expanded="true" style="width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #424242; cursor: pointer; display: inline-flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #242424"><span style="width: 24px; height: 24px; border-radius: 4px; background: {{accent}}; display: inline-flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 13.5 3.5v4c0 3.2-2.3 5.6-5.5 7-3.2-1.4-5.5-3.8-5.5-7v-4z"/><path d="m5.5 8 1.8 1.8L10.8 6"/></svg></span><span style="font-weight: 600; font-size: 16px">Code Repo Analysis</span></a>
+<span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; margin-left: 8px">1</span>
+<span style="font-size: 12px; color: #616161">FluentHeader, 48 px, neutral fill</span>
+</div>
+<a href="Main.dc.html" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center"><img src="blacklight-logo.png" alt="Blacklight Software" style="height: 30px; width: auto; display: block"></a>
+<span style="display: inline-flex; align-items: center; gap: 8px">
+<span style="font-size: 12px; color: #616161">User slot, empty until Easy Auth</span>
+<span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center">2</span>
+<span style="width: 32px; height: 32px; border-radius: 16px; border: 1px dashed #9D2F84" aria-hidden="true"></span>
+</span>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1 0 auto">
+<nav aria-label="Main" style="flex: 0 0 240px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #E0E0E0; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px">
+<span style="display: flex; align-items: center; gap: 8px; padding: 0 12px 8px"><span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center">3</span><span style="font-size: 12px; color: #616161">FluentNavMenu, 240 px</span></span>
+<a href="Main.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; background: #EBEBEB; color: {{accent}}; text-decoration: none; font-weight: 600; box-shadow: inset 3px 0 0 {{accent}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 7.5 8 2.5l6 5V14H9.5v-4h-3v4H2z"/></svg>Home</a>
+<a href="Repositories.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9"/><path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>Repositories</a>
+<a href="Findings.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 13.5 3.5v4c0 3.2-2.3 5.6-5.5 7-3.2-1.4-5.5-3.8-5.5-7v-4z"/><path d="M8 5v3.5M8 11h.01"/></svg>Findings</a>
+<a href="ScanActivity.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5v2.5H5"/><path d="M8 5v3.5l2 1.5"/></svg>Scan activity</a>
+<span style="margin-top: 12px; padding: 8px 12px; font-size: 12px; line-height: 16px; color: #616161; border-top: 1px solid #E0E0E0">Selected: icon and text in the accent #9D2F84, #EBEBEB fill, 3 px accent bar, 600 weight. Hover: #F5F5F5. Icons: Fluent Home, Database, Shield, History. The hamburger, or a 1024 viewport, collapses it to a 48 px icon rail.</span>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 32px; display: flex; gap: 24px; flex-wrap: wrap">
+
+<div style="flex: 2 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: flex-start; gap: 12px">
+<span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-top: 5px">4</span>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Page title</h1>
+<p style="margin: 0; color: #616161">One-line subtitle. Every page follows the same order from here down.</p>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px dashed #9D2F84; border-radius: 4px; color: #616161; font-size: 12px">Toolbar, left: filters and search</div>
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px dashed #9D2F84; border-radius: 4px; color: #616161; font-size: 12px">Toolbar, right: the one primary action</div>
+</div>
+
+<div style="min-height: 260px; display: flex; align-items: center; justify-content: center; border: 1px dashed #9D2F84; border-radius: 4px; background: #FFFFFF; color: #616161; font-size: 12px; text-align: center; padding: 24px">Content: a grid, cards or charts, in white FluentCards on the #FAFAFA ground.<br>Then the page's states: loading (FluentProgressRing or FluentSkeleton), empty (says what happens next), error (FluentMessageBar).</div>
+</div>
+
+<aside aria-label="Shell annotations" style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; padding: 16px; background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 18px">
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Shell, element by element</h2>
+<div style="display: flex; gap: 10px"><span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto">1</span><span><span style="font-weight: 600">FluentHeader</span> inside FluentLayout. White, 1 px #E0E0E0 bottom stroke; override the default accent fill. Left: a hamburger FluentButton (IconOnly, Navigation icon, aria-expanded) that puts the nav aside, then the 24 px accent shield mark and the app name "Code Repo Analysis", one link to /. Centre: the Blacklight Software logo, 30 px tall, absolutely centred so the left and right groups never push it, also linking to /.</span></div>
+<div style="display: flex; gap: 10px"><span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto">2</span><span><span style="font-weight: 600">User slot</span>, a 32 px circle kept empty. FluentPersona with the Entra avatar lands here when Easy Auth is on. Nothing is rendered now.</span></div>
+<div style="display: flex; gap: 10px"><span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto">3</span><span><span style="font-weight: 600">FluentNavMenu</span> + four FluentNavLinks: Home /, Repositories /repositories, Findings /findings, Scan activity /scans. 240 px open; the hamburger collapses it to a 48 px icon rail. The selected link turns its icon and text the accent #9D2F84, on the #EBEBEB fill with the 3 px bar.</span></div>
+<div style="display: flex; gap: 10px"><span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto">4</span><span><span style="font-weight: 600">FluentBodyContent</span>, padding 24 px 32 px. Title 24/32 600, subtitle 14/20 #616161, toolbar, content, states. Finding detail adds a FluentBreadcrumb above the title.</span></div>
+<div style="display: flex; gap: 10px"><span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto">5</span><span><span style="font-weight: 600">Footer status strip</span>, 32 px, #F5F5F5, 12 px #616161 text from QueueOptions.Name and the repository count. Developer-facing; never the page's message.</span></div>
+<p style="margin: 4px 0 0; color: #616161">Designed at 1440. At 1024 the nav collapses to icons, toolbars wrap and grids scroll inside their card. Mobile is out of scope.</p>
+</aside>
+
+</main>
+</div>
+
+<footer style="height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 20px; background: #F5F5F5; border-top: 1px solid #E0E0E0; color: #616161; font-size: 12px; line-height: 16px"><span style="width: 22px; height: 22px; border-radius: 11px; background: {{accent}}; color: #FFFFFF; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center">5</span>Scan database: 7 repositories · Scan now sends to scan-ondemand</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#9D2F84","options":["#9D2F84","#0F6CBD","#107C10"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#9D2F84' };
+}
+}
+</script>
+</body>
+</html>
