@@ -49,7 +49,7 @@ Inputs the spec implies but no test names, most likely to bite first. Each has i
 
 - [ ] **Step 1:** Set #140 and #141 to Doing.
 - [ ] **Step 2:** Append `## Amendments` with one entry, `**2026-10-13 (#141, Issue 2 design):**`, in RepoScanner ADR-008's amendment style, covering: the mockups name v4 components; in 5.0.0 the shell is `FluentLayout` with `FluentLayoutItem` areas, `FluentLayoutHamburger`, `FluentNav` and `FluentNavItem`, the spinner `FluentSpinner`, and the theme `IThemeService` with `ThemeSettings`, not `FluentDesignTheme`; light only, the accent `#9D2F84` exact; v5's drawer at 1024 px or narrower in place of the mockups' icon rail; the nav listing only built pages; Fluent's own focus ring kept; v5 has no breadcrumb, search box or charts, met by `FluentLink`, `FluentTextInput` and Blazor-ApexCharts (DASH-ADR-003, #135); the Icons package `Microsoft.FluentUI.AspNetCore.Components.Icons` 5.0.0; the mockups' PNG logo until an SVG. End: "The choice of Fluent UI Blazor is unchanged."
-- [ ] **Step 3:** `grep -c $'—' docs/adr/DASH-ADR-002-fluent-ui-blazor.md` (the em dash, written as an escape) gives `0`.
+- [ ] **Step 3:** `python -c "import sys; print(open(sys.argv[1], encoding='utf-8').read().count(chr(0x2014)))" docs/adr/DASH-ADR-002-fluent-ui-blazor.md` (counts em dashes, U+2014) prints `0`.
 - [ ] **Step 4:** Commit, `This commit amends DASH-ADR-002 for the mockups: ...` ending `#141`. #141 to Done.
 
 ---
