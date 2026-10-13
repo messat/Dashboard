@@ -1,0 +1,82 @@
+@attribute [StreamRendering]
+@implements IDisposable
+@using System
+@using System.Threading
+@using Dashboard.Configuration
+@using Dashboard.Data
+@using Microsoft.Extensions.Logging
+@using Microsoft.Extensions.Options
+@inject IRepositoryQueries Repositories
+@inject IOptions<QueueOptions> Queue
+@inject ILogger<StatusFooter> Logger
+@inject PersistentComponentState ApplicationState
+
+@* The footer status strip from Shell.dc.html: developer-facing and never the page's message, so a failed read is a muted
+   line, not a message bar (Issue 2 design, decision 14 and The footer) *@
+<div class="status-footer">Scan database: @ScanDatabaseText() · Scan now sends to @Queue.Value.Name</div>
+
+@code {
+    // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
+    // render reads the database and persists what it found under this key, and the second takes it, so a page view reads
+    // once and logs at most one Error line. The layout stays in place between pages, so it reads once per visit.
+    internal const string PersistedStateKey = "Dashboard.StatusFooter.ScanDatabase";
+
+    public sealed record PersistedState(int? RepositoryCount, bool ReadFailed);
+
+    private int? _repositoryCount;
+    private bool _readFailed;
+    private PersistingComponentStateSubscription _persisting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
+
+        // A state from a read that had not finished says nothing, so the footer reads for itself rather than saying
+        // "reading" for good
+        if (ApplicationState.TryTakeFromJson<PersistedState>(PersistedStateKey, out PersistedState? restored)
+            && restored is not null
+            && (restored.RepositoryCount is not null || restored.ReadFailed))
+        {
+            _repositoryCount = restored.RepositoryCount;
+            _readFailed = restored.ReadFailed;
+            return;
+        }
+
+        try
+        {
+            _repositoryCount = await Repositories.CountAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // A database that fails after start-up: say so in the strip and keep the circuit. A reload reads again.
+            Logger.LogError(exception, "Could not read the scan database for the footer");
+            _readFailed = true;
+        }
+    }
+
+    private string ScanDatabaseText()
+    {
+        if (_readFailed)
+        {
+            return "can't be read right now";
+        }
+
+        if (_repositoryCount is null)
+        {
+            return "reading";
+        }
+
+        return _repositoryCount == 1 ? "1 repository" : $"{_repositoryCount} repositories";
+    }
+
+    private Task PersistAsync()
+    {
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_repositoryCount, _readFailed));
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _persisting.Dispose();
+    }
+}

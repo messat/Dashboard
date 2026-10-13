@@ -44,7 +44,7 @@ namespace Dashboard.Tests
                 Assert.That(result.Body, Does.Contain("Code Repo Analysis"));
                 Assert.That(result.Body, Does.Contain("Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css"));
                 Assert.That(result.Body, Does.Not.Contain("bootstrap"));
-                Assert.That(result.Body, Does.Contain("Scan database: 7 repositories"));
+                Assert.That(WebUtility.HtmlDecode(result.Body), Does.Contain("Scan database: 7 repositories · Scan now sends to scan-test"));
                 Assert.That(result.Body, Does.Contain("css/tokens.css"));
             }
         }
@@ -127,7 +127,7 @@ namespace Dashboard.Tests
         // With a slow database the browser gets the spinner at once and the count when the read finishes, in the same
         // response, rather than a blank page for as long as the read takes (final review, Important 2)
         [Test]
-        public async Task RunAsync_WhenTheReadIsSlow_StreamsTheSpinnerThenTheCount()
+        public async Task RunAsync_WhenTheReadIsSlow_StreamsReadingThenTheCount()
         {
             ProbeResult result = new ProbeResult();
             FakeRepositoryQueries slow = new FakeRepositoryQueries(async () =>
@@ -138,13 +138,14 @@ namespace Dashboard.Tests
 
             await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFakes(result, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), slow)));
 
+            string page = WebUtility.HtmlDecode(result.Body);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-                Assert.That(result.Body, Does.Contain("Reading the scan database"));
-                Assert.That(result.Body, Does.Contain("Scan database: 7 repositories"));
-                Assert.That(result.Body.IndexOf("Reading the scan database", StringComparison.Ordinal),
-                    Is.LessThan(result.Body.IndexOf("Scan database: 7 repositories", StringComparison.Ordinal)));
+                Assert.That(page, Does.Contain("Scan database: reading"));
+                Assert.That(page, Does.Contain("Scan database: 7 repositories"));
+                Assert.That(page.IndexOf("Scan database: reading", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("Scan database: 7 repositories", StringComparison.Ordinal)));
             }
         }
 
@@ -171,6 +172,25 @@ namespace Dashboard.Tests
             {
                 Assert.That(result.Statuses["/css/tokens.css"], Is.EqualTo(HttpStatusCode.OK), result.Error);
                 Assert.That(result.Statuses["/images/blacklight-logo.png"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+            }
+        }
+
+        // The footer is never the page's message: when it cannot read, the page is still served with its own content
+        // (Issue 2 plan, Review Focus 4)
+        [Test]
+        public async Task RunAsync_WhenTheFooterCannotRead_StillServesThePage()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeRepositoryQueries failing = new FakeRepositoryQueries(() => throw new InvalidOperationException("The database went away"));
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFakes(result, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), failing)));
+
+            string page = WebUtility.HtmlDecode(result.Body);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Scan database: can't be read right now"));
+                Assert.That(page, Does.Contain(">Home</h1>"));
             }
         }
 

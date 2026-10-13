@@ -1,0 +1,11 @@
+/* The muted 32 px strip from Shell.dc.html (Issue 2 design, decision 14), from Fluent's tokens only */
+.status-footer {
+    display: flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 var(--spacingHorizontalL);
+    background: var(--colorNeutralBackground3);
+    border-top: 1px solid var(--colorNeutralStroke2);
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+}

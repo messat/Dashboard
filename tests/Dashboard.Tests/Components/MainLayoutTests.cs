@@ -1,6 +1,14 @@
+using System.Threading.Tasks;
 using AngleSharp.Dom;
 using Bunit;
 using Dashboard.Components.Layout;
+using Dashboard.Configuration;
+using Dashboard.Data;
+using Dashboard.Tests.Data;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.FluentUI.AspNetCore.Components;
 using NUnit.Framework;
 
@@ -14,6 +22,7 @@ namespace Dashboard.Tests.Components
         {
             using (BunitContext context = FluentTestContext.Create())
             {
+                AddFooterServices(context);
                 FluentTestContext.UseInteractiveServer(context);
                 IRenderedComponent<MainLayout> layout = context.Render<MainLayout>(parameters => parameters.Add(component => component.Body, "<p>body text</p>"));
 
@@ -36,11 +45,21 @@ namespace Dashboard.Tests.Components
         {
             using (BunitContext context = FluentTestContext.Create())
             {
+                AddFooterServices(context);
                 FluentTestContext.UseInteractiveServer(context);
                 IRenderedComponent<MainLayout> layout = context.Render<MainLayout>(parameters => parameters.Add(component => component.Body, "<p>body text</p>"));
 
                 Assert.That(layout.FindComponent<FluentLayout>().Instance.MobileBreakdownWidth, Is.EqualTo(1024));
             }
+        }
+
+        // The layout renders the footer, which reads the repository count and names the queue (Issue 2 design, decision 14)
+        private static void AddFooterServices(BunitContext context)
+        {
+            context.Services.AddSingleton<IRepositoryQueries>(new FakeRepositoryQueries(() => Task.FromResult(7)));
+            context.Services.AddSingleton(Options.Create(new QueueOptions { Name = "scan-ondemand", ConnectionString = "UseDevelopmentStorage=true" }));
+            context.Services.AddSingleton<ILogger<StatusFooter>>(NullLogger<StatusFooter>.Instance);
+            context.AddBunitPersistentComponentState();
         }
     }
 }
