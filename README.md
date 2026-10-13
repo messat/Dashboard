@@ -1,11 +1,11 @@
 # Dashboard
 
-The Code Repo Analysis Dashboard: the Blazor Server app where Blacklight's developers see what RepoScanner found in their Azure DevOps repositories and ask for a scan. It reads the scan database RepoScanner writes and, from Issue 2, sends Scan now requests to `scan-ondemand`. The decisions behind it are in [docs/adr](docs/adr/README.md), and each Issue's design is in [docs/design](docs/design).
+The Code Repo Analysis Dashboard: the Blazor Server app where Blacklight's developers see what RepoScanner found in their Azure DevOps repositories and ask for a scan. It reads the scan database RepoScanner writes and, from Issue 3, sends Scan now requests to `scan-ondemand`. The decisions behind it are in [docs/adr](docs/adr/README.md), and each Issue's design is in [docs/design](docs/design).
 
 ```
 [Browser] --SignalR--> [Dashboard: Blazor Server] --reads--> [SQL Server: RepoScanner database]
                                  |                                     ^
-                                 | (Issue 2: Scan now)                 | writes
+                                 | (Issue 3: Scan now)                 | writes
                                  +--> [scan-ondemand queue] --> [Scanner]
 ```
 
@@ -46,7 +46,7 @@ The dashboard reads RepoScanner's scan database and never changes it (DASH-ADR-0
    [16:04:50 INF] Microsoft.Hosting.Lifetime: Now listening on: http://localhost:5196
    ```
 
-Azurite is not needed until Scan now sends (Issue 2): nothing contacts the queue before then.
+Azurite is not needed until Scan now sends (Issue 3): nothing contacts the queue before then.
 
 ## Settings
 
@@ -93,4 +93,4 @@ Scan database schema does not match, dashboard not started: no migrations are ap
 - The two copies of the data model, RepoScanner's and the dashboard's, are tied together only by that check.
 - Locally the dashboard connects to SQL Server as you, with your rights. RepoScanner ADR-008's read and write only identity applies in Azure, as `id-dashboard`. The code never changes the schema.
 - Anyone who can reach the app can use it: there is no sign-in until Easy Auth on App Service (DASH-ADR-001). Locally it listens on `localhost` only.
-- A missing or unreachable queue shows only when Scan now sends (Issue 2).
+- A missing or unreachable queue shows only when Scan now sends (Issue 3).
