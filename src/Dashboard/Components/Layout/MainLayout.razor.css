@@ -19,12 +19,6 @@
         top: 0.5rem;
     }
 
-/* The app's name in the header, from Fluent's own type and spacing tokens rather than fixed sizes */
-.app-title {
-    font-size: var(--fontSizeBase500);
-    font-weight: var(--fontWeightSemibold);
-    padding: var(--spacingVerticalM) var(--spacingHorizontalL);
-}
 
 /* Space between the nav and the page, from Fluent's spacing tokens */
 .page {

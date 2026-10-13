@@ -1,0 +1,21 @@
+@* The header from Shell.dc.html (Issue 2 design, decision 12): no heading of its own, since Blazor focuses the page's
+   h1 after navigation *@
+<div class="app-header">
+    <div class="app-header-start">
+        @* Fluent v5's hamburger shows only in the mobile layout, at 1024 px or narrower, and opens the nav as a drawer
+           (decision 3) *@
+        <FluentLayoutHamburger />
+        <a class="app-name" href="/">
+            <FluentIcon Value="@(new Icons.Filled.Size24.Shield())" Color="Color.Custom" CustomColor="var(--colorBrandForeground1)" />
+            <span>Code Repo Analysis</span>
+        </a>
+    </div>
+
+    @* Centred on the header itself, so the groups either side never move it *@
+    <a class="app-logo" href="/">
+        <img src="images/blacklight-logo.png" alt="Blacklight Software" />
+    </a>
+
+    @* Easy Auth's avatar goes here (#97); empty and not announced until then *@
+    <div class="user-slot" aria-hidden="true"></div>
+</div>

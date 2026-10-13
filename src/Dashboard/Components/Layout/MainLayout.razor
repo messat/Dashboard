@@ -3,11 +3,11 @@
 @* Blacklight's light theme, applied once the browser is connected (Issue 2 design, decision 5) *@
 <BrandTheme />
 
-@* Fluent v5's layout: the app's name across the top, the nav down the left, the page in the body (Issue 1 design,
-   decision 5). Repositories and the other pages join the nav as each is built. *@
-<FluentLayout>
+@* The shell from Shell.dc.html (Issue 2 design, decision 11). At 1024 px or narrower Fluent switches to its mobile
+   layout and the nav moves into the drawer the header's hamburger opens (decision 3). *@
+<FluentLayout MobileBreakdownWidth="1024">
     <FluentLayoutItem Area="LayoutArea.Header">
-        <div class="app-title">Code Repo Analysis</div>
+        <AppHeader />
     </FluentLayoutItem>
 
     <FluentLayoutItem Area="LayoutArea.Navigation" Width="220px">

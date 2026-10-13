@@ -1,0 +1,47 @@
+/* The 48 px white header with a 1 px divider (Issue 2 design, decision 12), from Fluent's tokens only */
+.app-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 48px;
+    padding: 0 var(--spacingHorizontalL);
+    background: var(--colorNeutralBackground1);
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+    color: var(--colorNeutralForeground1);
+}
+
+.app-header-start {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+}
+
+.app-name {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    color: var(--colorNeutralForeground1);
+    font-size: var(--fontSizeBase400);
+    font-weight: var(--fontWeightSemibold);
+    text-decoration: none;
+}
+
+/* Absolutely centred on the header, so the left and right groups never push it */
+.app-logo {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+}
+
+.app-logo img {
+    height: 30px;
+    width: auto;
+}
+
+.user-slot {
+    width: 32px;
+    height: 32px;
+}

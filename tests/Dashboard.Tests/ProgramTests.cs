@@ -165,9 +165,13 @@ namespace Dashboard.Tests
         {
             ProbeResult result = new ProbeResult();
 
-            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/css/tokens.css")));
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/css/tokens.css", "/images/blacklight-logo.png")));
 
-            Assert.That(result.Statuses["/css/tokens.css"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/css/tokens.css"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(result.Statuses["/images/blacklight-logo.png"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+            }
         }
 
         // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1

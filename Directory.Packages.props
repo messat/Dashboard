@@ -16,6 +16,8 @@
   <!-- The UI library: Fluent UI Blazor v5, the first stable v5 (Issue 1 design, decisions 5 and 21; DASH-ADR-002) -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components" Version="5.0.0" />
+    <!-- Fluent's icons, a separate package in v5: the header's Shield and the nav's Home (Issue 2 design, decision 17) -->
+    <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components.Icons" Version="5.0.0" />
   </ItemGroup>
 
   <!-- The scan database: EF Core with the SQL Server provider, for the local SQL Server and Azure SQL Database alike
