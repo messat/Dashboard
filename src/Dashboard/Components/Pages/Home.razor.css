@@ -1,0 +1,5 @@
+/* The placeholder's text, muted, until Issue 6 replaces the card (Issue 2 design, decision 16) */
+.placeholder {
+    margin: 0;
+    color: var(--colorNeutralForeground3);
+}

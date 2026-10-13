@@ -20,7 +20,10 @@
     }
 
 
-/* Space between the nav and the page, from Fluent's spacing tokens */
+/* The page on the grey ground, 24 px by 32 px from the edges (Issue 2 design, decision 15), from Fluent's tokens */
 .page {
-    padding: var(--spacingVerticalL) var(--spacingHorizontalXXL);
+    min-height: 100%;
+    box-sizing: border-box;
+    padding: var(--spacingVerticalXXL) var(--spacingHorizontalXXXL);
+    background: var(--colorNeutralBackground2);
 }

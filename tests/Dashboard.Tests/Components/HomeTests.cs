@@ -8,18 +8,24 @@ using NUnit.Framework;
 
 namespace Dashboard.Tests.Components
 {
-    // The home page until Issue 6: its count moved to the footer, so it reads nothing (Issue 2 design, decisions 14 and 16)
+    // The home page until Issue 6: a placeholder in the page pattern, reading nothing (Issue 2 design, decisions 14 to 16)
     [TestFixture]
     public class HomeTests
     {
+        // The page pattern with the brief's first job for Home, and a card saying what will show there (decision 16)
         [Test]
-        public void Render_ShowsTheHeading()
+        public void Render_ShowsTheHeaderAndThePlaceholder()
         {
             using (BunitContext context = FluentTestContext.Create())
             {
                 IRenderedComponent<Home> home = context.Render<Home>();
 
-                Assert.That(home.Find("h1").TextContent, Is.EqualTo("Home"));
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(home.Find("h1").TextContent, Is.EqualTo("Home"));
+                    Assert.That(home.Find(".subtitle").TextContent, Is.EqualTo("How healthy your repositories are right now"));
+                    Assert.That(home.Markup, Does.Contain("Open findings by severity, type and repository will show here."));
+                }
             }
         }
 

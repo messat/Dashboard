@@ -61,6 +61,20 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Fluent draws its hamburger white, for its own accent header, which vanishes on this white one; Shell.dc.html's is
+        // the neutral icon colour
+        [Test]
+        public void Render_DrawsTheHamburgerInTheNeutralIconColour()
+        {
+            using (BunitContext context = FluentTestContext.Create())
+            {
+                IRenderedComponent<AppHeader> header = context.Render<AppHeader>();
+
+                IElement icon = header.Find(".fluent-layout-hamburger svg");
+                Assert.That(icon.GetAttribute("style"), Does.Contain("fill: var(--colorNeutralForeground2)"));
+            }
+        }
+
         // Blazor focuses the first h1 after navigation, which must be the page's own (Issue 2 plan, Review Focus 1)
         [Test]
         public void Render_HasNoHeading()

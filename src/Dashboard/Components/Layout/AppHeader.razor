@@ -3,8 +3,9 @@
 <div class="app-header">
     <div class="app-header-start">
         @* Fluent v5's hamburger shows only in the mobile layout, at 1024 px or narrower, and opens the nav as a drawer
-           (decision 3) *@
-        <FluentLayoutHamburger />
+           (decision 3). Its own icon is white, for Fluent's accent header, so it gets the same icon in the neutral
+           colour Shell.dc.html gives it. *@
+        <FluentLayoutHamburger Icon="@(new Icons.Regular.Size20.LineHorizontal3().WithColor("var(--colorNeutralForeground2)"))" />
         <a class="app-name" href="/">
             <FluentIcon Value="@(new Icons.Filled.Size24.Shield())" Color="Color.Custom" CustomColor="var(--colorBrandForeground1)" />
             <span>Code Repo Analysis</span>

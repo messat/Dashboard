@@ -40,5 +40,17 @@ namespace Dashboard.Tests.Components
                 Assert.That(nav.FindComponent<FluentNavItem>().Instance.Active, Is.True);
             }
         }
+
+        // Fluent's nav paints its own grey; the shell's nav sits on the white the layout gives it (decision 13)
+        [Test]
+        public void Render_LeavesTheGroundToTheLayout()
+        {
+            using (BunitContext context = FluentTestContext.Create())
+            {
+                IRenderedComponent<AppNav> nav = context.Render<AppNav>();
+
+                Assert.That(nav.Find("nav").GetAttribute("style"), Does.Contain("background: none"));
+            }
+        }
     }
 }

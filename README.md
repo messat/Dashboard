@@ -2,6 +2,8 @@
 
 The Code Repo Analysis Dashboard: the Blazor Server app where Blacklight's developers see what RepoScanner found in their Azure DevOps repositories and ask for a scan. It reads the scan database RepoScanner writes and, from Issue 3, sends Scan now requests to `scan-ondemand`. The decisions behind it are in [docs/adr](docs/adr/README.md), and each Issue's design is in [docs/design](docs/design).
 
+Every page sits in the same shell, from the mockups in [docs/design/mockups](docs/design/mockups): a white header with the app's name and the Blacklight logo, the nav on the left, and a footer strip with the scan database's repository count and the queue Scan now sends to. At 1024 px or narrower the nav moves into a drawer, opened by the header's menu button. Each page starts with the same title, subtitle and toolbar (`PageHeader`).
+
 ```
 [Browser] --SignalR--> [Dashboard: Blazor Server] --reads--> [SQL Server: RepoScanner database]
                                  |                                     ^
@@ -37,7 +39,7 @@ The dashboard reads RepoScanner's scan database and never changes it (DASH-ADR-0
    dotnet run --project src/Dashboard
    ```
 
-   It logs where it is reading from, then serves the home page, which shows how many repositories the scan database holds:
+   It logs where it is reading from, then serves the home page, with the scan database's repository count in the footer:
 
    ```
    [16:04:50 INF] Dashboard: Dashboard starting in Development
@@ -61,6 +63,14 @@ Each group of settings is checked when the app starts (RepoScanner ADR-022). A m
 | `Dashboard:Queue:ServiceUri` | One of these two | Azure only: an absolute `https` URL, used with the app's managed identity |
 
 `dotnet run` starts the app in `Development`, from `src/Dashboard/Properties/launchSettings.json`, and prints the address to open: `Now listening on: http://localhost:5196`.
+
+## Theme and colours
+
+The dashboard is light only, in Blacklight's accent, `#9D2F84`, with Fluent UI Blazor's components and colours (DASH-ADR-002).
+
+- **The accent** is in one place, `src/Dashboard/Branding/Brand.cs`. `BrandTheme` applies it through Fluent's theme service once the browser connects, and Fluent saves it in the browser, so later visits load in it straight away.
+- **Every other colour** is one of Fluent's tokens, such as `var(--colorNeutralBackground1)`, or one of the dashboard's own in `src/Dashboard/wwwroot/css/tokens.css`: severity, status and finding type, from `docs/design/mockups/Tokens.dc.html`.
+- **No hex colours in components.** A test fails when any `.razor` or `.razor.css` file under `Components` holds one, other than the Blazor template's `ReconnectModal.razor.css`, so a new colour goes in `tokens.css` with a test of its value.
 
 ## Start-up checks and exit codes
 
@@ -94,3 +104,4 @@ Scan database schema does not match, dashboard not started: no migrations are ap
 - Locally the dashboard connects to SQL Server as you, with your rights. RepoScanner ADR-008's read and write only identity applies in Azure, as `id-dashboard`. The code never changes the schema.
 - Anyone who can reach the app can use it: there is no sign-in until Easy Auth on App Service (DASH-ADR-001). Locally it listens on `localhost` only.
 - A missing or unreachable queue shows only when Scan now sends (Issue 3).
+- On a browser's first visit, Fluent's own colours can show until the browser connects and the theme is applied; later visits load in the theme.

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dashboard.Data;
@@ -192,6 +193,18 @@ namespace Dashboard.Tests
                 Assert.That(page, Does.Contain("Scan database: can't be read right now"));
                 Assert.That(page, Does.Contain(">Home</h1>"));
             }
+        }
+
+        // Blazor focuses the first h1 after navigation: the page's own, from PageHeader, is the only one (Issue 2 plan,
+        // Review Focus 1)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesExactlyOneHeading()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result)));
+
+            Assert.That(Regex.Matches(result.Body, "<h1[ >]").Count, Is.EqualTo(1), result.Body);
         }
 
         // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1

@@ -53,6 +53,45 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Fluent's header is 44 px, padded 8 px and on the accent, and its footer 36 px, padded and grey; the shell's own
+        // header is 48 px and white and its footer 32 px, each drawing its own fill (Issue 2 design, decisions 12 and 14)
+        [Test]
+        public void Render_SizesTheHeaderAndFooterToTheShellsOwn()
+        {
+            using (BunitContext context = FluentTestContext.Create())
+            {
+                AddFooterServices(context);
+                FluentTestContext.UseInteractiveServer(context);
+                IRenderedComponent<MainLayout> layout = context.Render<MainLayout>(parameters => parameters.Add(component => component.Body, "<p>body text</p>"));
+
+                string? layoutStyle = layout.Find(".fluent-layout").GetAttribute("style");
+                string? headerStyle = layout.Find(".fluent-layout-item[area='header']").GetAttribute("style");
+                string? footerStyle = layout.Find(".fluent-layout-item[area='footer']").GetAttribute("style");
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(layoutStyle, Does.Contain("--layout-header-height: 48px"));
+                    Assert.That(layoutStyle, Does.Contain("--layout-footer-height: 32px"));
+                    Assert.That(headerStyle, Does.Contain("padding: 0").And.Contain("background: none"));
+                    Assert.That(footerStyle, Does.Contain("padding: 0").And.Contain("background: none"));
+                }
+            }
+        }
+
+        // Shell.dc.html's nav is white with a 1 px divider on its right; Fluent's is grey like the page, with none
+        [Test]
+        public void Render_GivesTheNavAWhiteGroundAndADivider()
+        {
+            using (BunitContext context = FluentTestContext.Create())
+            {
+                AddFooterServices(context);
+                FluentTestContext.UseInteractiveServer(context);
+                IRenderedComponent<MainLayout> layout = context.Render<MainLayout>(parameters => parameters.Add(component => component.Body, "<p>body text</p>"));
+
+                string? navStyle = layout.Find(".fluent-layout-item[area='nav']").GetAttribute("style");
+                Assert.That(navStyle, Does.Contain("background: var(--colorNeutralBackground1)").And.Contain("border-right: 1px solid var(--colorNeutralStroke2)"));
+            }
+        }
+
         // The layout renders the footer, which reads the repository count and names the queue (Issue 2 design, decision 14)
         private static void AddFooterServices(BunitContext context)
         {

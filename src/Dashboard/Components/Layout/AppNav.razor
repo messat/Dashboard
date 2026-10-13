@@ -1,7 +1,8 @@
 @* The nav from Shell.dc.html, listing only pages that exist: each later Issue adds its own item here, with a test, in the
-   same pull request as its page (Issue 2 design, decisions 2 and 13) *@
+   same pull request as its page (Issue 2 design, decisions 2 and 13). Fluent's nav paints its own grey, so it gives
+   that up for the white the layout puts under it. *@
 <div class="app-nav">
-    <FluentNav>
+    <FluentNav Style="background: none;">
         <FluentNavItem Href="/" Match="NavLinkMatch.All"
                        IconRest="@(new Icons.Regular.Size20.Home())"
                        IconActive="@(new Icons.Filled.Size20.Home())">Home</FluentNavItem>

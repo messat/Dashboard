@@ -1,7 +1,9 @@
 @page "/"
 
-@* The home page until Issue 6 gives it stat cards and charts. Its repository count moved to the footer, which is
-   developer-facing (Issue 2 design, decisions 14 and 16). *@
-<PageTitle>Code Repo Analysis</PageTitle>
+@* The home page until Issue 6 gives it stat cards and charts: the brief's first job for Home, and a card saying what will
+   show there. Its repository count moved to the footer (Issue 2 design, decisions 14 and 16). *@
+<PageHeader Title="Home" Subtitle="How healthy your repositories are right now" />
 
-<h1>Home</h1>
+<FluentCard>
+    <p class="placeholder">Open findings by severity, type and repository will show here.</p>
+</FluentCard>
