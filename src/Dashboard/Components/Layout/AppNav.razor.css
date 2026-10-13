@@ -1,0 +1,11 @@
+/* The selected item from Shell.dc.html (Issue 2 design, decision 13): the accent on icon and text, the neutral
+   selected fill and semibold text, from Fluent's tokens. Fluent draws the item's own indicator bar. */
+.app-nav ::deep [aria-current="page"] {
+    color: var(--colorBrandForeground1);
+    background: var(--colorNeutralBackground1Selected);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.app-nav ::deep [aria-current="page"] svg {
+    fill: var(--colorBrandForeground1);
+}
