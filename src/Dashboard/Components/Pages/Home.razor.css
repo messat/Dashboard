@@ -1,6 +1,5 @@
-/* The spinner and its label on one line, spaced with Fluent's tokens */
-.reading {
-    display: flex;
-    align-items: center;
-    gap: var(--spacingHorizontalS);
+/* The placeholder's text, muted, until Issue 6 replaces the card (Issue 2 design, decision 16) */
+.placeholder {
+    margin: 0;
+    color: var(--colorNeutralForeground3);
 }

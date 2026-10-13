@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FluentUI.AspNetCore.Components;
 
@@ -14,6 +15,14 @@ namespace Dashboard.Tests.Components
             context.Services.AddFluentUIComponents();
             context.JSInterop.Mode = JSRuntimeMode.Loose;
             return context;
+        }
+
+        // The app renders every page interactively on the server (Issue 1 design, decision 4); Fluent's layout asks which
+        // renderer it is on, which bUnit leaves unset. Call it after the test's own services are registered: reaching the
+        // renderer builds bUnit's services, after which none can be added.
+        public static void UseInteractiveServer(BunitContext context)
+        {
+            context.Renderer.SetRendererInfo(new RendererInfo("Server", isInteractive: true));
         }
     }
 }

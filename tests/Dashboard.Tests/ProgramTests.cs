@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dashboard.Data;
@@ -44,7 +45,8 @@ namespace Dashboard.Tests
                 Assert.That(result.Body, Does.Contain("Code Repo Analysis"));
                 Assert.That(result.Body, Does.Contain("Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css"));
                 Assert.That(result.Body, Does.Not.Contain("bootstrap"));
-                Assert.That(result.Body, Does.Contain("Scan database: 7 repositories"));
+                Assert.That(WebUtility.HtmlDecode(result.Body), Does.Contain("Scan database: 7 repositories · Scan now sends to scan-test"));
+                Assert.That(result.Body, Does.Contain("css/tokens.css"));
             }
         }
 
@@ -126,7 +128,7 @@ namespace Dashboard.Tests
         // With a slow database the browser gets the spinner at once and the count when the read finishes, in the same
         // response, rather than a blank page for as long as the read takes (final review, Important 2)
         [Test]
-        public async Task RunAsync_WhenTheReadIsSlow_StreamsTheSpinnerThenTheCount()
+        public async Task RunAsync_WhenTheReadIsSlow_StreamsReadingThenTheCount()
         {
             ProbeResult result = new ProbeResult();
             FakeRepositoryQueries slow = new FakeRepositoryQueries(async () =>
@@ -137,14 +139,72 @@ namespace Dashboard.Tests
 
             await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFakes(result, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), slow)));
 
+            string page = WebUtility.HtmlDecode(result.Body);
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-                Assert.That(result.Body, Does.Contain("Reading the scan database"));
-                Assert.That(result.Body, Does.Contain("Scan database: 7 repositories"));
-                Assert.That(result.Body.IndexOf("Reading the scan database", StringComparison.Ordinal),
-                    Is.LessThan(result.Body.IndexOf("Scan database: 7 repositories", StringComparison.Ordinal)));
+                Assert.That(page, Does.Contain("Scan database: reading"));
+                Assert.That(page, Does.Contain("Scan database: 7 repositories"));
+                Assert.That(page.IndexOf("Scan database: reading", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("Scan database: 7 repositories", StringComparison.Ordinal)));
             }
+        }
+
+        // There is no browser while the page is prerendered, so the theme is applied only after the first interactive
+        // render; a call during prerendering would log the Warning on every page view (Issue 2 plan, Review Focus 3)
+        [Test]
+        public async Task RunAsync_WhenStarted_DoesNotWarnAboutTheTheme()
+        {
+            string output = await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(new ProbeResult())));
+
+            Assert.That(output, Does.Not.Contain("Could not apply the Blacklight theme"));
+        }
+
+        // A static file copied to the wrong folder renders no colours or a broken image while every component test passes
+        // (Issue 2 plan, Review Focus 2)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesTheStylesheetAndTheLogo()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/css/tokens.css", "/images/blacklight-logo.png")));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/css/tokens.css"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(result.Statuses["/images/blacklight-logo.png"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+            }
+        }
+
+        // The footer is never the page's message: when it cannot read, the page is still served with its own content
+        // (Issue 2 plan, Review Focus 4)
+        [Test]
+        public async Task RunAsync_WhenTheFooterCannotRead_StillServesThePage()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeRepositoryQueries failing = new FakeRepositoryQueries(() => throw new InvalidOperationException("The database went away"));
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFakes(result, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), failing)));
+
+            string page = WebUtility.HtmlDecode(result.Body);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Scan database: can't be read right now"));
+                Assert.That(page, Does.Contain(">Home</h1>"));
+            }
+        }
+
+        // Blazor focuses the first h1 after navigation: the page's own, from PageHeader, is the only one (Issue 2 plan,
+        // Review Focus 1)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesExactlyOneHeading()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result)));
+
+            Assert.That(Regex.Matches(result.Body, "<h1[ >]").Count, Is.EqualTo(1), result.Body);
         }
 
         // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1
@@ -260,13 +320,13 @@ namespace Dashboard.Tests
         }
 
         // The probe, when given, and fakes for the migration history and the queries, so no run reaches a database
-        private static Action<IServiceCollection> WithFakes(ProbeResult? probe, IMigrationHistory history, IRepositoryQueries queries)
+        private static Action<IServiceCollection> WithFakes(ProbeResult? probe, IMigrationHistory history, IRepositoryQueries queries, params string[] alsoGet)
         {
             return services =>
             {
                 if (probe is not null)
                 {
-                    HomePageProbe.Register(services, probe);
+                    HomePageProbe.Register(services, probe, alsoGet);
                 }
 
                 // Registered after Program's own, so these are the ones resolved
@@ -276,9 +336,9 @@ namespace Dashboard.Tests
         }
 
         // The usual fakes: the database at the expected migration, with seven repositories, as the local one has
-        private static Action<IServiceCollection> Fakes(ProbeResult? probe)
+        private static Action<IServiceCollection> Fakes(ProbeResult? probe, params string[] alsoGet)
         {
-            return WithFakes(probe, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), SevenRepositories());
+            return WithFakes(probe, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), SevenRepositories(), alsoGet);
         }
 
         private static FakeRepositoryQueries SevenRepositories()

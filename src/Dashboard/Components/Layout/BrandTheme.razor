@@ -1,0 +1,29 @@
+@using System
+@using Dashboard.Branding
+@using Microsoft.Extensions.Logging
+@inject IThemeService ThemeService
+@inject ILogger<BrandTheme> Logger
+
+@* Renders nothing: applies Blacklight's light theme once the browser is connected (Issue 2 design, decisions 1, 5 and 9) *@
+
+@code {
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // After the first interactive render only: there is no browser while the page is prerendered, and Fluent
+        // remembers the theme in the browser after that
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await ThemeService.SetThemeAsync(new ThemeSettings(Brand.Accent, 0, 0, ThemeMode.Light, true));
+        }
+        catch (Exception exception)
+        {
+            // A lost theme is cosmetic: the page keeps Fluent's default colours and the circuit carries on
+            Logger.LogWarning(exception, "Could not apply the Blacklight theme");
+        }
+    }
+}

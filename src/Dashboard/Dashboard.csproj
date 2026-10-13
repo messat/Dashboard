@@ -10,9 +10,11 @@
   <ItemGroup>
     <!-- The UI library: Fluent UI Blazor's components, styles and services (Issue 1 design, decision 5; DASH-ADR-002) -->
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" />
+    <!-- Fluent's icons: Shield and Home so far (Issue 2 design, decision 17) -->
+    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" />
     <!-- EF Core with SQL Server: the dashboard's own copy of the scan database's tables (DASH-ADR-001) -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
-    <!-- QueueClient, for sending Scan now's requests to scan-ondemand (from Issue 2) -->
+    <!-- QueueClient, for sending Scan now's requests to scan-ondemand (from Issue 3) -->
     <PackageReference Include="Azure.Storage.Queues" />
     <!-- DefaultAzureCredential: the app's managed identity in Azure, with no secret -->
     <PackageReference Include="Azure.Identity" />

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -21,6 +22,20 @@ namespace Dashboard.Tests
 
         // The request's own failure, if it had one, so a test can say why there is no status code
         public string? Error { get; set; }
+
+        // The status of each extra path the probe was asked to fetch after the home page, such as a stylesheet
+        public Dictionary<string, HttpStatusCode> Statuses { get; } = new Dictionary<string, HttpStatusCode>();
+    }
+
+    // The paths a probe fetches after the home page, held as a service so the probe can be created by the host
+    internal sealed class ExtraPaths
+    {
+        public ExtraPaths(string[] paths)
+        {
+            Paths = paths;
+        }
+
+        public string[] Paths { get; }
     }
 
     // Started with the app by Program.RunAsync's configureServices: once the server is listening, it GETs "/" as a
@@ -31,17 +46,22 @@ namespace Dashboard.Tests
         private readonly IHostApplicationLifetime _lifetime;
         private readonly IServer _server;
         private readonly ProbeResult _result;
+        private readonly ExtraPaths _alsoGet;
 
-        public HomePageProbe(IHostApplicationLifetime lifetime, IServer server, ProbeResult result)
+        public HomePageProbe(IHostApplicationLifetime lifetime, IServer server, ProbeResult result, ExtraPaths alsoGet)
         {
             _lifetime = lifetime;
             _server = server;
             _result = result;
+            _alsoGet = alsoGet;
         }
 
-        public static void Register(IServiceCollection services, ProbeResult result)
+        // alsoGet: paths fetched after the home page, each status kept in ProbeResult.Statuses, to prove a static file
+        // such as tokens.css or the logo is actually served
+        public static void Register(IServiceCollection services, ProbeResult result, params string[] alsoGet)
         {
             services.AddSingleton(result);
+            services.AddSingleton(new ExtraPaths(alsoGet));
             services.AddHostedService<HomePageProbe>();
         }
 
@@ -69,6 +89,14 @@ namespace Dashboard.Tests
                     {
                         _result.StatusCode = response.StatusCode;
                         _result.Body = await response.Content.ReadAsStringAsync();
+                    }
+
+                    foreach (string path in _alsoGet.Paths)
+                    {
+                        using (HttpResponseMessage response = await client.GetAsync(new Uri(path, UriKind.Relative)))
+                        {
+                            _result.Statuses[path] = response.StatusCode;
+                        }
                     }
                 }
             }

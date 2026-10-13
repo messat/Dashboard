@@ -37,3 +37,7 @@ Build settings and package versions are copied from the enqueuer, which copied R
 Anyone who can reach the app can use it until Easy Auth is turned on. Locally it listens on `localhost` only.
 
 Nothing runs the tests on a pull request. `dotnet test`, with its 80% line coverage gate, is run by hand before a pull request is completed (RepoScanner ADR-029).
+
+## Amendments
+
+**2026-10-13 (#140):** the dashboard's Issues were renumbered in the order they are built, so the pipeline, "Issue 3 (#99)" above, is now Issue 7, and Scan now is Issue 3. Work item IDs are unchanged. The decision is otherwise unchanged.
