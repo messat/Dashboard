@@ -1,13 +1,13 @@
 # Dashboard
 
-The Code Repo Analysis Dashboard: the Blazor Server app where Blacklight's developers see what RepoScanner found in their Azure DevOps repositories and ask for a scan. It reads the scan database RepoScanner writes and, from Issue 3, sends Scan now requests to `scan-ondemand`. The decisions behind it are in [docs/adr](docs/adr/README.md), and each Issue's design is in [docs/design](docs/design).
+The Code Repo Analysis Dashboard: the Blazor Server app where Blacklight's developers see what RepoScanner found in their Azure DevOps repositories and ask for a scan. It reads the scan database RepoScanner writes and sends Scan now requests to `scan-ondemand`. The Repositories page lists every repository the scanner has seen, with its last scan and its open findings, and each row has a Scan now button that puts one scan request on the queue. The page re-reads every 10 seconds, so a scan can be watched from Requested to its result. The decisions behind it are in [docs/adr](docs/adr/README.md), and each Issue's design is in [docs/design](docs/design).
 
 Every page sits in the same shell, from the mockups in [docs/design/mockups](docs/design/mockups): a white header with the app's name and the Blacklight logo, the nav on the left, and a footer strip with the scan database's repository count and the queue Scan now sends to. At 1024 px or narrower the nav moves into a drawer, opened by the header's menu button. Each page starts with the same title, subtitle and toolbar (`PageHeader`).
 
 ```
 [Browser] --SignalR--> [Dashboard: Blazor Server] --reads--> [SQL Server: RepoScanner database]
                                  |                                     ^
-                                 | (Issue 3: Scan now)                 | writes
+                                 | (Scan now: one message per click)   | writes
                                  +--> [scan-ondemand queue] --> [Scanner]
 ```
 
@@ -110,8 +110,44 @@ Scan database schema does not match, dashboard not started: no migrations are ap
 
 **When RepoScanner adds a migration**, the dashboard stops with `the database is at migration X; the dashboard was written for Y`. Read RepoScanner's new migration, change any table or column in `src/Dashboard/Data` that it touches, then set `ScanDatabaseSchema.ExpectedMigration` to the new migration's ID.
 
+## Scan now end to end
+
+To check Scan now against the real queue and scanner, by hand. It needs the steps under "Run locally" done (SQL Server Express with RepoScanner's database, Azurite with both queues), the dashboard running, and RepoScanner's code in its own folder. Locally nothing starts the scanner when a message arrives, so step 5 is run by hand within 2 minutes of the click.
+
+1. Peek at the queue, which changes nothing. It should be empty, or hold only messages that are not this check's:
+
+   ```powershell
+   az storage message peek --queue-name scan-ondemand --num-messages 32 --connection-string "UseDevelopmentStorage=true"
+   ```
+
+2. Open `/repositories`. There is one row per row of the scan database's `Repositories` table, with last scans and open findings that match SSMS. Two repositories with the same name are told apart by the project and the first 8 characters of the Azure DevOps ID under the name, as `Kudos Wall · 36c582af`.
+3. Click Scan now on a repository. The toast `Scan requested for {name}` shows, the row reads Requested, and the dashboard logs `Queued {project}/{repository} with correlation {id} for Scan now`. Note the correlation ID.
+4. Peek again. There is one message of plain JSON with that correlation ID and the row's Azure DevOps ID as `repositoryId`.
+5. Within 2 minutes, run the scanner on `scan-ondemand`, from the RepoScanner folder. It needs its own user environment variables set, as in RepoScanner's README:
+
+   ```powershell
+   $env:Scanner__Queue__Name = "scan-ondemand"
+   dotnet run --project src/RepoScanner.Scanner
+   ```
+
+   Within 10 seconds of its scan run starting, the row shows Running with the button disabled (a short scan can finish between two re-reads, and then the row goes straight from Requested to its result). When the scan finishes, the row shows the result and the button is enabled.
+6. Find the run in the database. It returns one row, `OnDemand`, `Completed` or `PartiallyCompleted`:
+
+   ```powershell
+   sqlcmd -S .\SQLEXPRESS -E -C -d RepoScanner -h -1 -W -s "|" -Q "SET NOCOUNT ON; SELECT s.CorrelationId, r.Name, s.TriggerType, s.Status FROM ScanRuns s JOIN Repositories r ON r.Id = s.RepositoryId WHERE s.CorrelationId = '<id>'"
+   ```
+
+7. The scanner's log lines for that scan carry the same correlation ID as step 3's line. Locally the scanner logs text, so find the ID in its line `Message ... correlation <id>`. In Azure the same join is a query on the `CorrelationId` property in Log Analytics.
+8. Click Scan now again and do not run the scanner. After 2 minutes the row goes back to the database's state, the button comes back, and an info bar says `The scan of {name} hasn't started yet.` The message is still on the queue: run the scanner to clear it.
+9. Stop Azurite and click Scan now. Within about 15 seconds the row's button comes back, an error bar says `Couldn't send the scan request. The error is in the log.`, and the log holds one Error line, `Scan request for {project}/{repository} could not be sent to scan-ondemand`.
+
 ## Known limitations
 
+- A new repository can be scanned on demand only after its first nightly scan, which writes its `Repositories` row.
+- A repository renamed in Azure DevOps keeps its old name in its row until the next nightly scan, so a Scan now before then fails the clone.
+- After a crash, a run stays Running and the button disabled for about 65 minutes, until the scanner takes it over.
+- Requested is seen only by the person who clicked, and a reload loses it.
+- Locally nothing starts the scanner when a message arrives: it is run by hand, so Requested gives up unless it is started within 2 minutes.
 - Every RepoScanner migration stops the dashboard until `ScanDatabaseSchema.ExpectedMigration` is updated, even one that touches nothing the dashboard reads. This is deliberate: someone checks the copy each time.
 - The two copies of the data model, RepoScanner's and the dashboard's, are tied together only by that check.
 - Locally the dashboard connects to SQL Server as you, with your rights. RepoScanner ADR-008's read and write only identity applies in Azure, as `id-dashboard`. The code never changes the schema.
