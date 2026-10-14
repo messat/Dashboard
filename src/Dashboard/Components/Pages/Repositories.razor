@@ -298,7 +298,9 @@ else if (_rows is not null || !_readFailed)
         _reading = true;
         try
         {
-            await ReadAsync(CancellationToken.None);
+            // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query (Issue 3
+            // plan, Review Focus 5)
+            await ReadAsync(_stopping.Token);
         }
         finally
         {
@@ -479,9 +481,10 @@ else if (_rows is not null || !_readFailed)
             _rows = rows;
             _readFailed = false;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
-            // The page was closed while it read: nothing to show and nothing wrong
+            // The page was closed while it read: nothing to show and nothing wrong. Any exception, not only a
+            // cancellation, since Microsoft.Data.SqlClient can report a command cancelled this way as a SqlException.
         }
         catch (Exception exception)
         {

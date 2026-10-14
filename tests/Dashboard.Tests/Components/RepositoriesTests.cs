@@ -943,8 +943,8 @@ namespace Dashboard.Tests.Components
             }
         }
 
-        // An info bar and the failed bar side by side, through two failed sends: each bar keeps a key of its own kind, so
-        // the page draws both and nothing throws (decisions 4 and 21)
+        // An info bar and the failed bar side by side, through two failed sends, the second after the first's bar was
+        // dismissed: each bar keeps a key of its own kind, so the page draws both and nothing throws (decisions 4 and 21)
         [Test]
         public void Bars_AnInfoBarThenTwoFailedSends_ShowBothKinds()
         {
@@ -960,8 +960,11 @@ namespace Dashboard.Tests.Components
                 scanNow.Outcome = ScanNowOutcome.NotSent;
                 ButtonOf(page, 5)!.Click();
                 page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 2);
+                // The failed bar dismissed, so the second failure's bar is a new one the wait can see drawn
+                page.Find("fluent-message-bar[intent='error'] fluent-button").Click();
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 1);
                 ButtonOf(page, 3)!.Click();
-                page.WaitForState(() => scanNow.Requests.Count == 3);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 2);
 
                 IReadOnlyList<IElement> bars = page.FindAll("fluent-message-bar").ToList();
                 using (Assert.EnterMultipleScope())
@@ -1072,6 +1075,60 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Closing the page while its first read runs cancels the read, as it does a re-read (Issue 3 plan, Review Focus 5)
+        [Test]
+        public async Task Dispose_WhileTheFirstReadRuns_CancelsIt()
+        {
+            TaskCompletionSource<IReadOnlyList<RepositorySummary>> read = new TaskCompletionSource<IReadOnlyList<RepositorySummary>>();
+            FakeRepositoryListQueries queries = new FakeRepositoryListQueries(() => read.Task);
+            using (BunitContext context = PageContext(queries, out _, out FakeLogger<Repositories> logger, out _))
+            {
+                context.Render<Repositories>();
+
+                await context.DisposeComponentsAsync();
+                bool cancelled = queries.LastListToken.IsCancellationRequested;
+                read.SetCanceled(queries.LastListToken);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.ListCalls, Is.EqualTo(1));
+                    Assert.That(cancelled, Is.True, "The first read was not cancelled when the page closed");
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(logger.Collector.Count, Is.Zero);
+                }
+            }
+        }
+
+        // Microsoft.Data.SqlClient can report a command the page cancelled as a SqlException rather than a cancellation:
+        // the page went away, so the read is not a failed one and nothing is logged (decision 25; Issue 3 plan, Review
+        // Focus 5)
+        [Test]
+        public async Task Dispose_WhileAReReadRunsThatThenThrows_LogsNothing()
+        {
+            TaskCompletionSource<IReadOnlyList<RepositorySummary>> reRead = new TaskCompletionSource<IReadOnlyList<RepositorySummary>>();
+            FakeRepositoryListQueries queries = new FakeRepositoryListQueries(
+                () => Task.FromResult(SampleRepositories.Summaries(CompletedAtFive)),
+                () => reRead.Task);
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out FakeLogger<Repositories> logger, out _))
+            {
+                IRenderedComponent<Repositories> page = WhenRead(context, 6);
+                clock.Advance(Repositories.ReReadInterval);
+                page.WaitForState(() => queries.ListCalls == 2);
+
+                await context.DisposeComponentsAsync();
+                reRead.SetException(new InvalidOperationException("Operation cancelled by user."));
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastListToken.IsCancellationRequested, Is.True);
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(logger.Collector.Count, Is.Zero);
+                }
+            }
+        }
+
         // Fluent's context with the page's services: the queries, a clock at Now that only the test moves, a logger the
         // test can read, and the persisted component state a test can play prerendering with
         private static BunitContext PageContext(FakeRepositoryListQueries queries, out FakeTimeProvider clock, out FakeLogger<Repositories> logger, out BunitPersistentComponentState state)
@@ -1102,6 +1159,13 @@ namespace Dashboard.Tests.Components
             IRenderedComponent<Repositories> page = context.Render<Repositories>();
             page.WaitForState(() => Rows(page).Count == rows);
             return page;
+        }
+
+        // Lets everything already queued on the page's dispatcher run, such as the rest of a read a test has just ended:
+        // the dispatcher runs its work in order, so this empty work runs after it
+        private static async Task AfterQueuedWorkAsync(BunitContext context)
+        {
+            await context.Renderer.Dispatcher.InvokeAsync(() => { });
         }
 
         // Waits on a condition, not an assertion: NUnit counts an assertion that fails inside WaitForAssertion against the
