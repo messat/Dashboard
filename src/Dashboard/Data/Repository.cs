@@ -6,6 +6,11 @@ namespace Dashboard.Data
     // columns the dashboard reads (Issue 1 design, decision 7): all five go into Scan now's request (#88).
     public sealed class Repository
     {
+        // RepoScanner's LocalScanRunner.LocalProjectName, copied (DASH-ADR-001): a scan with --path keeps the folder
+        // under this project, with a made-up Azure DevOps ID, so Scan now leaves such rows alone (Issue 3 design,
+        // decision 9a)
+        public const string LocalProjectName = "Local";
+
         public int Id { get; set; }
 
         // The scanner matches repositories on this, not on Id, so Scan now sends it as repositoryId

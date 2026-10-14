@@ -1,0 +1,159 @@
+/* Repositories.dc.html (Issue 3 design, decisions 1, 14, 15 and 29), from Fluent's tokens and tokens.css only */
+
+/* Beside the search box, 12 px muted */
+.count {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The grid in a white box that scrolls sideways when the window is narrow, as the shell holds at 1024 px */
+.grid {
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    overflow-x: auto;
+}
+
+.grid ::deep table {
+    min-width: 960px;
+}
+
+/* Empty and no-match: the same white box, the text muted and centred (RepositoriesEmpty.dc.html) */
+.panel {
+    padding: var(--spacingVerticalXXXL) var(--spacingHorizontalXXL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    text-align: center;
+    color: var(--colorNeutralForeground3);
+}
+
+.panel p {
+    margin: 0;
+}
+
+/* The bars sit between the toolbar and the grid. The space goes on each bar, not on a wrapper, so a bar Fluent hides
+   when dismissed leaves no gap. */
+.bars ::deep fluent-message-bar {
+    margin-bottom: var(--spacingVerticalL);
+}
+
+/* Read by screen readers, not drawn: the Scan now column's header, as Repositories.dc.html has it */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Name in semibold with the project under it in 12 px muted (decision 14) */
+.repository {
+    display: flex;
+    flex-direction: column;
+}
+
+.name {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.project {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase100);
+    color: var(--colorNeutralForeground3);
+}
+
+.branch {
+    font-family: var(--fontFamilyMonospace);
+}
+
+.muted,
+.time,
+.separator {
+    color: var(--colorNeutralForeground3);
+}
+
+.last-scan,
+.open-findings {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingHorizontalXS);
+}
+
+.last-scan {
+    gap: var(--spacingHorizontalS);
+}
+
+/* Scan run status: Running in Fluent's brand tokens with the 12 px ring, the rest in Issue 2's status colours */
+.last-scan ::deep fluent-badge.status-running {
+    background-color: var(--colorBrandBackground);
+    border-color: var(--colorBrandBackground);
+    color: var(--colorNeutralForegroundOnBrand);
+    gap: var(--spacingHorizontalXS);
+}
+
+.last-scan ::deep fluent-badge fluent-spinner {
+    width: 12px;
+    height: 12px;
+}
+
+.last-scan ::deep fluent-badge.status-completed {
+    background-color: var(--dash-status-completed);
+    border-color: var(--dash-status-completed);
+    color: var(--dash-status-completed-text);
+}
+
+.last-scan ::deep fluent-badge.status-partially-completed {
+    background-color: var(--dash-status-partially-completed);
+    border-color: var(--dash-status-partially-completed);
+    color: var(--dash-status-partially-completed-text);
+}
+
+.last-scan ::deep fluent-badge.status-failed {
+    background-color: var(--dash-status-failed);
+    border-color: var(--dash-status-failed);
+    color: var(--dash-status-failed-text);
+}
+
+/* Open findings: one badge per severity, in Issue 2's severity colours */
+.open-findings ::deep fluent-badge.severity-critical {
+    background-color: var(--dash-severity-critical);
+    border-color: var(--dash-severity-critical);
+    color: var(--dash-severity-critical-text);
+}
+
+.open-findings ::deep fluent-badge.severity-high {
+    background-color: var(--dash-severity-high);
+    border-color: var(--dash-severity-high);
+    color: var(--dash-severity-high-text);
+}
+
+.open-findings ::deep fluent-badge.severity-medium {
+    background-color: var(--dash-severity-medium);
+    border-color: var(--dash-severity-medium);
+    color: var(--dash-severity-medium-text);
+}
+
+.open-findings ::deep fluent-badge.severity-low {
+    background-color: var(--dash-severity-low);
+    border-color: var(--dash-severity-low);
+    color: var(--dash-severity-low-text);
+}
+
+/* Requested: Fluent's neutrals with a dashed stroke, held by the page until the scanner's run appears (Issue 3 design,
+   decisions 3 and 29) */
+.last-scan ::deep fluent-badge.status-requested {
+    background-color: var(--colorNeutralBackground1);
+    border: 1px dashed var(--colorNeutralStroke1);
+    color: var(--colorNeutralForeground2);
+}
+
+/* Scan now's Sending and Running carry the 12 px ring before the label (decision 9) */
+.grid ::deep fluent-button.scan-now fluent-spinner {
+    width: 12px;
+    height: 12px;
+    margin-inline-end: var(--spacingHorizontalS);
+}

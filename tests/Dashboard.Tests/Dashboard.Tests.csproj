@@ -26,6 +26,8 @@
     <PackageReference Include="bunit" />
     <!-- FakeLogger: records log lines so a test can assert on them -->
     <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+    <!-- FakeTimeProvider: a clock the tests move by hand, for the Repositories page's re-read -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <!-- An in-memory SQLite database, so the data model's tests need no SQL Server -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>

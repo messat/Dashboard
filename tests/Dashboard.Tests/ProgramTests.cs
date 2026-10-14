@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dashboard.Data;
+using Dashboard.Queue;
 using Dashboard.Tests.Data;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -207,6 +210,153 @@ namespace Dashboard.Tests
             Assert.That(Regex.Matches(result.Body, "<h1[ >]").Count, Is.EqualTo(1), result.Body);
         }
 
+        // The Repositories page is served, prerendered from the fake list queries (Issue 3 design, decision 1)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesTheRepositoriesPage()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/repositories")));
+
+            Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+        }
+
+        // The status code alone missed a page that streamed its loading grid and then ended in the renderer's error
+        // instead of the rows: the served body must hold the rows and no error (Issue 3 design, decisions 1 and 26)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesTheRepositoriesRows()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/repositories")));
+
+            string page = RepositoriesBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("victim-repo"));
+                Assert.That(page, Does.Contain("DynamicsWorkbench"));
+                Assert.That(page, Does.Contain("6 repositories"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read is the path that streams: the loading grid first, then the rows, in the same response (Issue 3
+        // design, decision 26)
+        [Test]
+        public async Task RunAsync_WhenTheListReadIsSlow_StreamsTheLoadingGridThenTheRows()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeRepositoryListQueries slow = new FakeRepositoryListQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return SampleRepositories.Summaries();
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithListQueries(Fakes(result, "/repositories"), slow)));
+
+            string page = RepositoriesBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(page, Does.Contain("victim-repo"));
+                Assert.That(page, Does.Contain("DynamicsWorkbench"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("DynamicsWorkbench", StringComparison.Ordinal)));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read that fails streams the loading grid, then the read-failed bar in its place, and no renderer error
+        // (Issue 3 design, decisions 25 and 26)
+        [Test]
+        public async Task RunAsync_WhenTheListReadIsSlowAndFails_StreamsTheLoadingGridThenTheError()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeRepositoryListQueries slow = new FakeRepositoryListQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                throw new InvalidOperationException("The database went away");
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithListQueries(Fakes(result, "/repositories"), slow)));
+
+            string page = RepositoriesBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(TextOf(page), Does.Contain("Can't read the scan database right now. The error is in the log. Trying again every 10 seconds."));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read that finds no repositories streams the loading grid, then the empty text, and no renderer error
+        // (Issue 3 design, decision 26)
+        [Test]
+        public async Task RunAsync_WhenTheListReadIsSlowAndEmpty_StreamsTheLoadingGridThenTheEmptyText()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeRepositoryListQueries slow = new FakeRepositoryListQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return Array.Empty<RepositorySummary>();
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithListQueries(Fakes(result, "/repositories"), slow)));
+
+            string page = RepositoriesBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(TextOf(page), Does.Contain("The scanner adds a repository the first time it scans it. Scan now appears on each row once a repository is here."));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // Scan now sends through the one QueueClient, and the page's button shares one ScanNow (Issue 3 design,
+        // decision 19)
+        [Test]
+        public void CreateBuilder_RegistersScanNowOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IScanNow first = app.Services.GetRequiredService<IScanNow>();
+                IScanNow second = app.Services.GetRequiredService<IScanNow>();
+                ScanRequestSender firstSender = app.Services.GetRequiredService<ScanRequestSender>();
+                ScanRequestSender secondSender = app.Services.GetRequiredService<ScanRequestSender>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<ScanNow>());
+                    Assert.That(second, Is.SameAs(first));
+                    Assert.That(secondSender, Is.SameAs(firstSender));
+                }
+            }
+        }
+
+        // The dashboard makes no Azure DevOps call and holds no PAT: nothing that could make an HTTP call is registered
+        // (Issue 3 design, decision 30; criterion 4)
+        [Test]
+        public void CreateBuilder_RegistersNoHttpClient()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(app.Services.GetService<IHttpClientFactory>(), Is.Null);
+                    Assert.That(app.Services.GetService<HttpClient>(), Is.Null);
+                }
+            }
+        }
+
         // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1
         // (Issue 1 design, decisions 10 to 12)
         [Test]
@@ -319,7 +469,7 @@ namespace Dashboard.Tests
             return ValidArgs.Concat(extra).ToArray();
         }
 
-        // The probe, when given, and fakes for the migration history and the queries, so no run reaches a database
+        // The probe, when given, and fakes for the migration history and both queries, so no run reaches a database
         private static Action<IServiceCollection> WithFakes(ProbeResult? probe, IMigrationHistory history, IRepositoryQueries queries, params string[] alsoGet)
         {
             return services =>
@@ -332,6 +482,7 @@ namespace Dashboard.Tests
                 // Registered after Program's own, so these are the ones resolved
                 services.AddSingleton<IMigrationHistory>(history);
                 services.AddSingleton<IRepositoryQueries>(queries);
+                services.AddSingleton<IRepositoryListQueries>(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries()));
             };
         }
 
@@ -339,6 +490,29 @@ namespace Dashboard.Tests
         private static Action<IServiceCollection> Fakes(ProbeResult? probe, params string[] alsoGet)
         {
             return WithFakes(probe, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), SevenRepositories(), alsoGet);
+        }
+
+        // The given fakes, then these list queries, registered last so they are the ones the Repositories page resolves
+        private static Action<IServiceCollection> WithListQueries(Action<IServiceCollection> fakes, IRepositoryListQueries listQueries)
+        {
+            return services =>
+            {
+                fakes(services);
+                services.AddSingleton<IRepositoryListQueries>(listQueries);
+            };
+        }
+
+        // The Repositories page as served, decoded, or the probe's own failure when it was not fetched
+        private static string RepositoriesBody(ProbeResult result)
+        {
+            return result.Bodies.TryGetValue("/repositories", out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
+        }
+
+        // The served page's text as a person reads it: tags left out, runs of spaces and line breaks as one space, so a
+        // sentence split by <strong> reads whole
+        private static string TextOf(string page)
+        {
+            return Regex.Replace(Regex.Replace(page, "<[^>]*>", string.Empty), @"\s+", " ");
         }
 
         private static FakeRepositoryQueries SevenRepositories()

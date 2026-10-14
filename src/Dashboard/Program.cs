@@ -176,6 +176,11 @@ namespace Dashboard
             builder.Services.AddDbContextFactory<DashboardDbContext>((services, database) =>
                 database.UseSqlServer(services.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
             builder.Services.AddSingleton<IRepositoryQueries, RepositoryQueries>();
+            // The Repositories page's read, a short-lived context per call like the one above (Issue 3 design, decision 23)
+            builder.Services.AddSingleton<IRepositoryListQueries, RepositoryListQueries>();
+
+            // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32)
+            builder.Services.AddSingleton(TimeProvider.System);
 
             // The start-up check that the database is at the migration the model was written for (decision 10)
             builder.Services.AddSingleton<IMigrationHistory, SqlMigrationHistory>();
@@ -185,6 +190,11 @@ namespace Dashboard
             // (Issue 1 design, decision 14). Building the client makes no network call; nothing contacts the queue
             // until Scan now sends (decision 13).
             builder.Services.AddSingleton<QueueClient>(services => QueueClients.Create(services.GetRequiredService<IOptions<QueueOptions>>().Value));
+
+            // Scan now: the enqueuer's sender on that client, and the click's read, send and log. One of each, shared by
+            // every circuit, since neither holds anything per click (Issue 3 design, decisions 18 to 22).
+            builder.Services.AddSingleton<ScanRequestSender>();
+            builder.Services.AddSingleton<IScanNow, ScanNow>();
 
             // Blazor Server: every page is interactive over the user's SignalR circuit (Issue 1 design, decision 4)
             builder.Services.AddRazorComponents()

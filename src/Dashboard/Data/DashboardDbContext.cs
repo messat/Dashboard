@@ -30,10 +30,19 @@ namespace Dashboard.Data
             }
         }
 
+        public DbSet<Finding> Findings
+        {
+            get
+            {
+                return Set<Finding>();
+            }
+        }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<Repository>(MapRepository);
             modelBuilder.Entity<ScanRun>(MapScanRun);
+            modelBuilder.Entity<Finding>(MapFinding);
         }
 
         private static void MapRepository(EntityTypeBuilder<Repository> builder)
@@ -49,10 +58,22 @@ namespace Dashboard.Data
         {
             builder.ToTable("ScanRuns");
             builder.HasKey(scanRun => scanRun.Id);
+            StoreAsText(builder.Property(scanRun => scanRun.Status));
+        }
 
-            // Stored as its name, as RepoScanner stores it: varchar(20), never a number
-            builder.Property(scanRun => scanRun.Status)
-                .HasConversion<string>()
+        // Only the columns the Repositories page counts by (Issue 3 design, decision 24)
+        private static void MapFinding(EntityTypeBuilder<Finding> builder)
+        {
+            builder.ToTable("Findings");
+            builder.HasKey(finding => finding.Id);
+            StoreAsText(builder.Property(finding => finding.Severity));
+            StoreAsText(builder.Property(finding => finding.Status));
+        }
+
+        // An enum stored as its name, as RepoScanner's IsStoredAsText stores it: varchar(20), never a number
+        private static void StoreAsText<TEnum>(PropertyBuilder<TEnum> property)
+        {
+            property.HasConversion<string>()
                 .HasMaxLength(20)
                 .IsUnicode(false)
                 .IsRequired();

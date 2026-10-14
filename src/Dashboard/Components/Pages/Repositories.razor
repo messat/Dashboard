@@ -1,0 +1,598 @@
+@page "/repositories"
+@attribute [StreamRendering]
+@implements IDisposable
+@using System
+@using System.Collections.Generic
+@using System.Globalization
+@using System.Linq
+@using System.Threading
+@using Dashboard.Data
+@using Dashboard.Queue
+@using Microsoft.Extensions.Logging
+@inject IRepositoryListQueries Queries
+@inject IScanNow ScanNow
+@inject INotificationService Notifications
+@inject TimeProvider Clock
+@inject ILogger<Repositories> Logger
+@inject PersistentComponentState ApplicationState
+
+@* Repositories.dc.html: every repository the scanner has seen, its last scan and its open findings, re-read every 10
+   seconds, with a Scan now button on each row. Rows are not links until Findings exists (Issue 3 design, decisions 1 to
+   3, 9 and 11). *@
+<PageHeader Title="Repositories" Subtitle="Every repository the scanner has seen, its last scan and what is still open.">
+    <Filters>
+        @* Filters the rows already read, as you type, by name or project (decision 12) *@
+        <FluentTextInput TextInputType="TextInputType.Search" Placeholder="Search repositories" AriaLabel="Search repositories"
+                         Width="280px" Immediate="true" Disabled="@(_rows is null || _rows.Count == 0)" @bind-Value="_search">
+            <StartTemplate>
+                <FluentIcon Value="@(new Icons.Regular.Size16.Search())" />
+            </StartTemplate>
+        </FluentTextInput>
+        @if (CountText() is string count)
+        {
+            <span class="count">@count</span>
+        }
+    </Filters>
+</PageHeader>
+
+@* The bars between the toolbar and the grid. Each sets its own space below it, so a bar dismissed, which Fluent hides
+   without telling the page, leaves no gap. *@
+<div class="bars">
+    @* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page
+       (decision 25) *@
+    @if (_readFailed)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+            <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
+        </FluentMessageBar>
+    }
+
+    @* RepositoriesSendFailed.dc.html: one bar however many sends failed. Keyed by the failure's number, so a failure
+       after the bar was dismissed brings a new bar rather than the hidden one (decision 21). The bars are siblings, so
+       each kind's keys carry its own prefix: two kinds counting from 1 would share a key, which Blazor refuses. *@
+    @if (_sendFailures > 0)
+    {
+        <FluentMessageBar @key="@BarKey("failed", _sendFailures)" Intent="MessageBarIntent.Error">
+            <strong>Couldn't send the scan request.</strong> The error is in the log.
+        </FluentMessageBar>
+    }
+
+    @* An info bar, not an error, for each repository whose Requested gave up: the request is still safe on the queue
+       (decision 4) *@
+    @foreach (GaveUpBar bar in _gaveUpBars)
+    {
+        <FluentMessageBar @key="@BarKey("gave-up", bar.Key)" Intent="MessageBarIntent.Info">
+            <strong>The scan of @bar.Name hasn't started yet.</strong> The request is still queued and runs when the scanner is free.
+        </FluentMessageBar>
+    }
+</div>
+
+@{ IReadOnlyList<RepositorySummary> shown = Shown(); }
+@if (_rows is not null && _rows.Count == 0)
+{
+    <div class="panel">
+        <p>The scanner adds a repository the first time it scans it. Scan now appears on each row once a repository is here.</p>
+    </div>
+}
+else if (_rows is not null && shown.Count == 0)
+{
+    @* A search that matches nothing says so, rather than an empty grid that looks like a broken read (Issue 3 plan,
+       Review Focus 2) *@
+    <div class="panel">
+        <p>No repositories match "@SearchText".</p>
+    </div>
+}
+else if (_rows is not null || !_readFailed)
+{
+    @* One grid for loading and for the rows. While the first read runs it holds RepositoriesLoading.dc.html: the header
+       row, six shimmering skeleton rows at the grid's own row size, and no data; once read, its items become the rows
+       (Issue 3 design, decision 26). Not two grids, one swapped for the other: a FluentDataGrid first drawn in a
+       streamed update draws its empty row and then, once its columns are collected, draws again without it in the same
+       render batch, and ASP.NET Core's streaming cannot send a batch naming a component already disposed, so the page
+       ended in "The renderer does not have a component" instead of its rows. This grid is first drawn in the first
+       render, which is not streamed, so the streamed update only changes its items.
+
+       Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the two-line Repository
+       cell needs about 42 px as Repositories.dc.html draws it *@
+    <div class="grid" aria-busy="@(_rows is null ? "true" : null)">
+        <FluentDataGrid TGridItem="RepositorySummary" Items="@(_rows is null ? SkeletonRows : shown.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium">
+            <TemplateColumn Title="Repository">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="120px" Height="12px" />
+                }
+                else
+                {
+                    <div class="repository">
+                        <span class="name" id="@AnchorId(context, "name")">@context.Name</span>
+                        <span class="project">@ProjectLine(context)</span>
+                    </div>
+                    @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@
+                    <FluentTooltip Anchor="@AnchorId(context, "name")" UseTooltipService="false">Azure DevOps ID @context.AzureDevOpsId</FluentTooltip>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Default branch">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="64px" Height="12px" />
+                }
+                else
+                {
+                    <span class="branch">@context.DefaultBranch</span>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Last scan">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="140px" Height="12px" />
+                }
+                else if (_requested.RequestedAt(context.Id) is DateTimeOffset requestedAt)
+                {
+                    @* Until the scanner's run appears, the person who clicked sees Requested and the time since the
+                       click, in Fluent's neutrals with a dashed stroke (decisions 3 and 29) *@
+                    <span class="last-scan">
+                        <FluentBadge Class="status-requested">Requested</FluentBadge>
+                        <span class="time" id="@AnchorId(context, "scan")">@RelativeTime.Format(requestedAt.UtcDateTime, Clock.GetUtcNow())</span>
+                        <FluentTooltip Anchor="@AnchorId(context, "scan")" UseTooltipService="false">@RelativeTime.Tooltip(requestedAt.UtcDateTime)</FluentTooltip>
+                    </span>
+                }
+                else if (context.LatestScan is LatestScan scan)
+                {
+                    <span class="last-scan">
+                        <FluentBadge Class="@StatusClass(scan.Status)">
+                            @if (scan.Status == ScanRunStatus.Running)
+                            {
+                                <FluentSpinner Size="SpinnerSize.Tiny" AppearanceInverted="true" />
+                            }
+                            @scan.Status
+                        </FluentBadge>
+                        <span class="time" id="@AnchorId(context, "scan")">@ScanTime(scan)</span>
+                        <FluentTooltip Anchor="@AnchorId(context, "scan")" UseTooltipService="false">@RelativeTime.Tooltip(scan.StartedUtc)</FluentTooltip>
+                    </span>
+                }
+                else
+                {
+                    <span class="muted">Never scanned</span>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Open findings">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="100px" Height="12px" />
+                }
+                else
+                {
+                    IReadOnlyList<(int Count, Severity Severity)> open = OpenCounts(context);
+                    if (open.Count == 0)
+                    {
+                        <span class="muted">No open findings</span>
+                    }
+                    else
+                    {
+                        @* Every badge carries its label: colour never carries meaning alone (decision 29) *@
+                        <span class="open-findings">
+                            @* foreach, not for: the badge's content runs later, and must see its own count, not the loop's last *@
+                            @foreach ((int Count, Severity Severity) count in open)
+                            {
+                                @* " · " between badges, so the cell reads "2 Critical · 5 High" (decision 29) *@
+                                @if (count.Severity != open[0].Severity)
+                                {
+                                    <span class="separator">@(" · ")</span>
+                                }
+                                <FluentBadge Class="@SeverityClass(count.Severity)">@count.Count @count.Severity</FluentBadge>
+                            }
+                        </span>
+                    }
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Scan now" Width="120px">
+                <HeaderCellTitleTemplate>
+                    @* Named for screen readers only, as Repositories.dc.html draws it: the buttons say what they do *@
+                    <span class="visually-hidden">Scan now</span>
+                </HeaderCellTitleTemplate>
+                <ChildContent>
+                    @if (IsSkeleton(context))
+                    {
+                        <FluentSkeleton Shimmer="true" Width="88px" Height="12px" />
+                    }
+                    else
+                    {
+                        ScanButtonState state = ButtonState(context);
+                        if (state == ScanButtonState.None)
+                        {
+                            @* A local folder's row names a project Azure DevOps does not have, so it can never be scanned
+                               on demand (decision 9a) *@
+                            <span class="muted">Local folder</span>
+                        }
+                        else
+                        {
+                            @* Outline, not accent: one primary action per view. Only Scan now is enabled; Sending and
+                               Running carry the 12 px ring (decision 9). *@
+                            <FluentButton Class="scan-now" Appearance="ButtonAppearance.Outline" Disabled="@(state != ScanButtonState.ScanNow)"
+                                          OnClick="@(() => RequestScanAsync(context))">
+                                @if (state == ScanButtonState.Sending || state == ScanButtonState.Running)
+                                {
+                                    <FluentSpinner Size="SpinnerSize.Tiny" />
+                                }
+                                @ButtonLabel(state)
+                            </FluentButton>
+                        }
+                    }
+                </ChildContent>
+            </TemplateColumn>
+        </FluentDataGrid>
+    </div>
+}
+
+@code {
+    // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
+    // render reads and persists what it found under this key, and the second takes it, so a page view starts with one
+    // read, not two (Issue 3 design, The page's re-read; as StatusFooter, Issue 2 design, decision 14).
+    internal const string PersistedStateKey = "Dashboard.Repositories.List";
+
+    // While the page is open and connected it reads the whole grid again this often (Issue 3 design, decision 2)
+    internal static readonly TimeSpan ReReadInterval = TimeSpan.FromSeconds(10);
+
+    public sealed record PersistedState(IReadOnlyList<RepositorySummary>? Rows, bool ReadFailed);
+
+    private sealed record GaveUpBar(int RepositoryId, string Name, int Key);
+
+    // The six placeholder rows the grid draws while the first read runs (Issue 3 design, decision 26). Their Ids are
+    // below zero, which no Repositories row's identity is, so each cell can tell a placeholder from a row read.
+    private static readonly IQueryable<RepositorySummary> SkeletonRows = Enumerable.Range(1, 6)
+        .Select(number => new RepositorySummary(-number, Guid.Empty, string.Empty, string.Empty, string.Empty, null, 0, 0, 0, 0))
+        .ToList()
+        .AsQueryable();
+
+    // Null until a read succeeds; kept when a later read fails
+    private IReadOnlyList<RepositorySummary>? _rows;
+    private bool _readFailed;
+    private string? _search;
+
+    // Requested, per repository, for the person who clicked: from a sent click until the scanner's run appears or 2
+    // minutes pass (decisions 3 to 5)
+    private readonly RequestedScans _requested = new RequestedScans();
+
+    // The repositories whose send is in flight, each row its own, so one row's Sending never disables another's button
+    // (Issue 3 plan, Review Focus 4)
+    private readonly HashSet<int> _sending = new HashSet<int>();
+
+    // How many sends have failed while the page is open: above zero shows the failed bar, and numbers it (decision 21)
+    private int _sendFailures;
+
+    // One info bar per repository whose Requested gave up, each with a key of its own (decision 4). A bar the person
+    // dismissed stays here, hidden by Fluent, until a new request or another give-up for its repository replaces it: at
+    // most one per repository.
+    private readonly List<GaveUpBar> _gaveUpBars = new List<GaveUpBar>();
+    private int _gaveUpBarsShown;
+
+    // True from the start of a read to its end, so a tick that comes meanwhile is skipped, not queued
+    private volatile bool _reading;
+    private PeriodicTimer? _timer;
+    private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+    private PersistingComponentStateSubscription _persisting;
+
+    private string SearchText
+    {
+        get
+        {
+            return (_search ?? string.Empty).Trim();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
+
+        // A state from a read that had not finished says nothing, so the page reads for itself. A failure passed over
+        // from prerendering is shown, already logged, and the timer tries again (decision 25).
+        if (ApplicationState.TryTakeFromJson<PersistedState>(PersistedStateKey, out PersistedState? restored)
+            && restored is not null
+            && (restored.Rows is not null || restored.ReadFailed))
+        {
+            _rows = restored.Rows;
+            _readFailed = restored.ReadFailed;
+            return;
+        }
+
+        _reading = true;
+        try
+        {
+            // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query (Issue 3
+            // plan, Review Focus 5)
+            await ReadAsync(_stopping.Token);
+        }
+        finally
+        {
+            _reading = false;
+        }
+    }
+
+    // Only an interactive render gets here, never prerendering, so the timer runs only while the page is connected
+    // (The page's re-read). It runs whether or not the first read succeeded (decision 25).
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _timer = new PeriodicTimer(ReReadInterval, Clock);
+            // Not awaited: it runs until the page is disposed, and catches its own failures
+            _ = ReReadEveryIntervalAsync(_timer, _stopping.Token);
+        }
+    }
+
+    private async Task ReReadEveryIntervalAsync(PeriodicTimer timer, CancellationToken stopping)
+    {
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stopping))
+            {
+                // A tick while the last read is still running is skipped, not queued (The page's re-read): the read is
+                // started, not awaited, so the timer's next tick finds it still running rather than waiting behind it
+                if (_reading)
+                {
+                    continue;
+                }
+
+                _reading = true;
+                _ = InvokeAsync(() => ReReadAsync(stopping));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed
+        }
+    }
+
+    private async Task ReReadAsync(CancellationToken stopping)
+    {
+        // The read is over before the page draws what it found, so a tick due once the new rows are on screen is never
+        // skipped for a read already done
+        try
+        {
+            await ReadAsync(stopping);
+        }
+        finally
+        {
+            _reading = false;
+        }
+
+        if (!stopping.IsCancellationRequested)
+        {
+            UpdateRequested();
+            StateHasChanged();
+        }
+    }
+
+    // Each re-read ends each Requested whose scan run has appeared, and gives up on each that has waited 2 minutes, with
+    // an info bar naming it, one per repository (decisions 4 and 5). A failed read keeps the last rows, so the 2 minutes
+    // still run while the database is away.
+    private void UpdateRequested()
+    {
+        if (_rows is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<int> gaveUp = _requested.Update(_rows, Clock.GetUtcNow());
+        foreach (int repositoryId in gaveUp)
+        {
+            // Update returns only repositories in the rows it was given
+            RepositorySummary row = _rows.First(candidate => candidate.Id == repositoryId);
+            _gaveUpBars.RemoveAll(bar => bar.RepositoryId == repositoryId);
+            _gaveUpBarsShown++;
+            _gaveUpBars.Add(new GaveUpBar(repositoryId, row.Name, _gaveUpBarsShown));
+        }
+    }
+
+    // One click on a row's Scan now. The row is the grid's copy as the person saw it, so its latest scan run is the one
+    // at the click (decision 5); ScanNow reads the row afresh for the message itself (decision 18).
+    private async Task RequestScanAsync(RepositorySummary row)
+    {
+        // The button is disabled while its send runs; a click that slips in before the render is not sent twice
+        if (!_sending.Add(row.Id))
+        {
+            return;
+        }
+
+        ScanNowOutcome outcome;
+        try
+        {
+            // Cancelled when the page closes (Issue 3 plan, Review Focus 5). ScanNow gives up by itself after 15 seconds
+            // and logs every failure, so the page only shows it (decisions 20 and 21).
+            outcome = await ScanNow.RequestAsync(row.Id, _stopping.Token);
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+            // The page was closed while it sent: nothing to show
+            return;
+        }
+        finally
+        {
+            _sending.Remove(row.Id);
+        }
+
+        // A send that finished as the page closed has no page to show it on
+        if (_stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (outcome == ScanNowOutcome.NotSent)
+        {
+            // The row stays as it was, with no Requested (decision 21)
+            _sendFailures++;
+            return;
+        }
+
+        _requested.Start(row.Id, row.LatestScan?.Id, Clock.GetUtcNow());
+
+        // A new request makes the bar saying the last one has not started out of date
+        _gaveUpBars.RemoveAll(bar => bar.RepositoryId == row.Id);
+
+        // Fluent's toast completes only when it closes, so the row shows Requested now rather than after it (decision 27)
+        StateHasChanged();
+        await Notifications.ShowSuccessToastAsync($"Scan requested for {row.Name}.", "Results appear after the next run.");
+    }
+
+    // What the row's Scan now cell shows: Sending and Requested are this page's, Running is the database's (decision 9)
+    private ScanButtonState ButtonState(RepositorySummary row)
+    {
+        if (row.IsLocal)
+        {
+            return ScanButtonState.None;
+        }
+
+        if (_sending.Contains(row.Id))
+        {
+            return ScanButtonState.Sending;
+        }
+
+        if (_requested.IsRequested(row.Id))
+        {
+            return ScanButtonState.Requested;
+        }
+
+        return row.LatestScan?.Status == ScanRunStatus.Running ? ScanButtonState.Running : ScanButtonState.ScanNow;
+    }
+
+    // A placeholder row of the loading grid, which draws a skeleton in each cell (decision 26)
+    private static bool IsSkeleton(RepositorySummary row)
+    {
+        return row.Id < 0;
+    }
+
+    private static string ButtonLabel(ScanButtonState state)
+    {
+        return state == ScanButtonState.ScanNow ? "Scan now" : state.ToString();
+    }
+
+    // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
+    // (decision 25)
+    private async Task ReadAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyList<RepositorySummary> rows = await Queries.ListAsync(cancellationToken);
+            if (_readFailed)
+            {
+                Logger.LogInformation("The Repositories page can read the scan database again");
+            }
+
+            _rows = rows;
+            _readFailed = false;
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // The page was closed while it read: nothing to show and nothing wrong. Any exception, not only a
+            // cancellation, since Microsoft.Data.SqlClient can report a command cancelled this way as a SqlException.
+        }
+        catch (Exception exception)
+        {
+            if (!_readFailed)
+            {
+                Logger.LogError(exception, "Could not read the scan database for the Repositories page");
+            }
+
+            _readFailed = true;
+        }
+    }
+
+    // The rows the search leaves, by name or project, ignoring case (decision 12)
+    private IReadOnlyList<RepositorySummary> Shown()
+    {
+        string search = SearchText;
+        if (_rows is null || search.Length == 0)
+        {
+            return _rows ?? Array.Empty<RepositorySummary>();
+        }
+
+        return _rows
+            .Where(row => row.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || row.ProjectName.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    // Beside the search box: "6 repositories", or "2 of 6 repositories" while filtered; while reading, says so; nothing
+    // when the first read failed, since there is nothing to count
+    private string? CountText()
+    {
+        if (_rows is null)
+        {
+            return _readFailed ? null : "Reading the scan database";
+        }
+
+        string noun = _rows.Count == 1 ? "repository" : "repositories";
+        return SearchText.Length == 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{_rows.Count} {noun}")
+            : string.Create(CultureInfo.InvariantCulture, $"{Shown().Count} of {_rows.Count} {noun}");
+    }
+
+    // The project under the name, and the start of the Azure DevOps ID when another row has the same name and project,
+    // as the local database's two victim-repo rows in Kudos Wall do (decision 14)
+    private string ProjectLine(RepositorySummary row)
+    {
+        bool twin = _rows!.Any(other => other.Id != row.Id
+            && string.Equals(other.Name, row.Name, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(other.ProjectName, row.ProjectName, StringComparison.OrdinalIgnoreCase));
+
+        return twin ? $"{row.ProjectName} · {row.AzureDevOpsId.ToString()[..8]}" : row.ProjectName;
+    }
+
+    // Recomputed at each render, so each re-read moves the times on (decision 15)
+    private string ScanTime(LatestScan scan)
+    {
+        string relative = RelativeTime.Format(scan.StartedUtc, Clock.GetUtcNow());
+        return scan.Status == ScanRunStatus.Running ? $"started {relative}" : relative;
+    }
+
+    // The counts above zero, in severity order (decision 29)
+    private static IReadOnlyList<(int Count, Severity Severity)> OpenCounts(RepositorySummary row)
+    {
+        return new[] { (row.OpenCritical, Severity.Critical), (row.OpenHigh, Severity.High), (row.OpenMedium, Severity.Medium), (row.OpenLow, Severity.Low) }
+            .Where(open => open.Item1 > 0)
+            .ToList();
+    }
+
+    // A bar's @key: unique among the bars, since each kind has its own prefix
+    private static string BarKey(string kind, int number)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{kind}-{number}");
+    }
+
+    // A tooltip's anchor: unique per row and cell
+    private static string AnchorId(RepositorySummary row, string cell)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"repository-{row.Id}-{cell}");
+    }
+
+    // The badge colours in Repositories.razor.css, from tokens.css and Fluent's brand tokens (decision 29)
+    private static string StatusClass(ScanRunStatus status)
+    {
+        return status switch
+        {
+            ScanRunStatus.Running => "status-running",
+            ScanRunStatus.Completed => "status-completed",
+            ScanRunStatus.PartiallyCompleted => "status-partially-completed",
+            _ => "status-failed"
+        };
+    }
+
+    private static string SeverityClass(Severity severity)
+    {
+        return "severity-" + severity.ToString().ToLowerInvariant();
+    }
+
+    private Task PersistAsync()
+    {
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_rows, _readFailed));
+        return Task.CompletedTask;
+    }
+
+    // The timer stops with the page, and a read still running is cancelled and shows nothing (The page's re-read)
+    public void Dispose()
+    {
+        _stopping.Cancel();
+        _timer?.Dispose();
+        _persisting.Dispose();
+        _stopping.Dispose();
+    }
+}
