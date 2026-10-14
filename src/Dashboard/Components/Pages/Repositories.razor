@@ -48,10 +48,11 @@
     }
 
     @* RepositoriesSendFailed.dc.html: one bar however many sends failed. Keyed by the failure's number, so a failure
-       after the bar was dismissed brings a new bar rather than the hidden one (decision 21). *@
+       after the bar was dismissed brings a new bar rather than the hidden one (decision 21). The bars are siblings, so
+       each kind's keys carry its own prefix: two kinds counting from 1 would share a key, which Blazor refuses. *@
     @if (_sendFailures > 0)
     {
-        <FluentMessageBar @key="_sendFailures" Intent="MessageBarIntent.Error">
+        <FluentMessageBar @key="@BarKey("failed", _sendFailures)" Intent="MessageBarIntent.Error">
             <strong>Couldn't send the scan request.</strong> The error is in the log.
         </FluentMessageBar>
     }
@@ -60,7 +61,7 @@
        (decision 4) *@
     @foreach (GaveUpBar bar in _gaveUpBars)
     {
-        <FluentMessageBar @key="bar.Key" Intent="MessageBarIntent.Info">
+        <FluentMessageBar @key="@BarKey("gave-up", bar.Key)" Intent="MessageBarIntent.Info">
             <strong>The scan of @bar.Name hasn't started yet.</strong> The request is still queued and runs when the scanner is free.
         </FluentMessageBar>
     }
@@ -516,6 +517,12 @@ else if (_rows is not null)
         return new[] { (row.OpenCritical, Severity.Critical), (row.OpenHigh, Severity.High), (row.OpenMedium, Severity.Medium), (row.OpenLow, Severity.Low) }
             .Where(open => open.Item1 > 0)
             .ToList();
+    }
+
+    // A bar's @key: unique among the bars, since each kind has its own prefix
+    private static string BarKey(string kind, int number)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{kind}-{number}");
     }
 
     // A tooltip's anchor: unique per row and cell

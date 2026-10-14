@@ -943,6 +943,37 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // An info bar and the failed bar side by side, through two failed sends: each bar keeps a key of its own kind, so
+        // the page draws both and nothing throws (decisions 4 and 21)
+        [Test]
+        public void Bars_AnInfoBarThenTwoFailedSends_ShowBothKinds()
+        {
+            FakeScanNow scanNow = new FakeScanNow();
+            using (BunitContext context = PageContext(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries(CompletedAtFive)), scanNow, new FakeNotificationService(), out FakeTimeProvider clock, out _, out _))
+            {
+                IRenderedComponent<Repositories> page = WhenRead(context, 6);
+                ButtonOf(page, 4)!.Click();
+                WaitForButton(page, 4, "Requested");
+                clock.Advance(RequestedScans.GiveUpAfter);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 1);
+
+                scanNow.Outcome = ScanNowOutcome.NotSent;
+                ButtonOf(page, 5)!.Click();
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 2);
+                ButtonOf(page, 3)!.Click();
+                page.WaitForState(() => scanNow.Requests.Count == 3);
+
+                IReadOnlyList<IElement> bars = page.FindAll("fluent-message-bar").ToList();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(bars.Select(bar => bar.GetAttribute("intent")), Is.EqualTo(new[] { "error", "info" }));
+                    Assert.That(TextOf(bars[0]), Does.Contain("Couldn't send the scan request. The error is in the log."));
+                    Assert.That(TextOf(bars[1]), Does.Contain("The scan of ProblemApp hasn't started yet."));
+                }
+            }
+        }
+
         // A failed bar once dismissed comes back for the next failure, still one bar (decision 21)
         [Test]
         public void FailedBar_WhenDismissedAndASendFailsAgain_ComesBack()
