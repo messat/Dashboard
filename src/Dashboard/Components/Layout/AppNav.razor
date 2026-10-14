@@ -6,5 +6,9 @@
         <FluentNavItem Href="/" Match="NavLinkMatch.All"
                        IconRest="@(new Icons.Regular.Size20.Home())"
                        IconActive="@(new Icons.Filled.Size20.Home())">Home</FluentNavItem>
+        @* Fluent's Database icon, outlined at rest and filled when selected (Issue 3 design, decision 28) *@
+        <FluentNavItem Href="/repositories"
+                       IconRest="@(new Icons.Regular.Size20.Database())"
+                       IconActive="@(new Icons.Filled.Size20.Database())">Repositories</FluentNavItem>
     </FluentNav>
 </div>

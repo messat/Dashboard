@@ -47,5 +47,30 @@ namespace Dashboard.Tests.Data
                 }
             }
         }
+
+        // The Findings copy, for the Repositories page's open counts: severity and status stored as their names, as
+        // RepoScanner stores them (Issue 3 design, decision 24)
+        [Test]
+        public void Finding_ReadsSeverityAndStatusStoredAsText()
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                database.Execute("INSERT INTO Repositories (Id, AzureDevOpsId, ProjectName, Name, DefaultBranch) VALUES (4, 'A10AAA4B-2A48-403E-81DD-8724F07B3F85', 'Kudos Wall', 'ProblemApp', 'main')");
+                database.Execute("INSERT INTO Findings (Id, RepositoryId, Severity, Status) VALUES (1, 4, 'Critical', 'Suppressed')");
+
+                using (DashboardDbContext context = new DashboardDbContext(database.Options))
+                {
+                    Finding finding = context.Findings.Single();
+
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(finding.Id, Is.EqualTo(1));
+                        Assert.That(finding.RepositoryId, Is.EqualTo(4));
+                        Assert.That(finding.Severity, Is.EqualTo(Severity.Critical));
+                        Assert.That(finding.Status, Is.EqualTo(FindingStatus.Suppressed));
+                    }
+                }
+            }
+        }
     }
 }

@@ -176,6 +176,11 @@ namespace Dashboard
             builder.Services.AddDbContextFactory<DashboardDbContext>((services, database) =>
                 database.UseSqlServer(services.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
             builder.Services.AddSingleton<IRepositoryQueries, RepositoryQueries>();
+            // The Repositories page's read, a short-lived context per call like the one above (Issue 3 design, decision 23)
+            builder.Services.AddSingleton<IRepositoryListQueries, RepositoryListQueries>();
+
+            // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32)
+            builder.Services.AddSingleton(TimeProvider.System);
 
             // The start-up check that the database is at the migration the model was written for (decision 10)
             builder.Services.AddSingleton<IMigrationHistory, SqlMigrationHistory>();

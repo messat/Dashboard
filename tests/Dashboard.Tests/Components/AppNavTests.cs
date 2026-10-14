@@ -2,6 +2,8 @@ using System.Linq;
 using AngleSharp.Dom;
 using Bunit;
 using Dashboard.Components.Layout;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FluentUI.AspNetCore.Components;
 using NUnit.Framework;
 
@@ -12,8 +14,9 @@ namespace Dashboard.Tests.Components
     [TestFixture]
     public class AppNavTests
     {
+        // Repositories after Home, as Shell.dc.html orders them (Issue 3 design, decision 28)
         [Test]
-        public void Render_ListsOnlyHome()
+        public void Render_ListsHomeThenRepositories()
         {
             using (BunitContext context = FluentTestContext.Create())
             {
@@ -22,9 +25,8 @@ namespace Dashboard.Tests.Components
                 IElement[] links = nav.FindAll("a").ToArray();
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(links, Has.Length.EqualTo(1), nav.Markup);
-                    Assert.That(links.FirstOrDefault()?.GetAttribute("href"), Is.EqualTo("/"));
-                    Assert.That(links.FirstOrDefault()?.TextContent.Trim(), Is.EqualTo("Home"));
+                    Assert.That(links.Select(link => link.GetAttribute("href")), Is.EqualTo(new[] { "/", "/repositories" }), nav.Markup);
+                    Assert.That(links.Select(link => link.TextContent.Trim()), Is.EqualTo(new[] { "Home", "Repositories" }));
                 }
             }
         }
@@ -38,6 +40,24 @@ namespace Dashboard.Tests.Components
                 IRenderedComponent<AppNav> nav = context.Render<AppNav>();
 
                 Assert.That(nav.FindComponent<FluentNavItem>().Instance.Active, Is.True);
+            }
+        }
+
+        [Test]
+        public void Render_OnTheRepositoriesPage_MarksRepositoriesActive()
+        {
+            using (BunitContext context = FluentTestContext.Create())
+            {
+                context.Services.GetRequiredService<NavigationManager>().NavigateTo("/repositories");
+
+                IRenderedComponent<AppNav> nav = context.Render<AppNav>();
+
+                FluentNavItem[] items = nav.FindComponents<FluentNavItem>().Select(item => item.Instance).ToArray();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(items.Select(item => item.Active), Is.EqualTo(new[] { false, true }));
+                    Assert.That(nav.Find("[aria-current='page']").TextContent.Trim(), Is.EqualTo("Repositories"));
+                }
             }
         }
 

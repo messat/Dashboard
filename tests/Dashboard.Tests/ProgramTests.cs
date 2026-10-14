@@ -207,6 +207,17 @@ namespace Dashboard.Tests
             Assert.That(Regex.Matches(result.Body, "<h1[ >]").Count, Is.EqualTo(1), result.Body);
         }
 
+        // The Repositories page is served, prerendered from the fake list queries (Issue 3 design, decision 1)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesTheRepositoriesPage()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/repositories")));
+
+            Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+        }
+
         // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1
         // (Issue 1 design, decisions 10 to 12)
         [Test]
@@ -319,7 +330,7 @@ namespace Dashboard.Tests
             return ValidArgs.Concat(extra).ToArray();
         }
 
-        // The probe, when given, and fakes for the migration history and the queries, so no run reaches a database
+        // The probe, when given, and fakes for the migration history and both queries, so no run reaches a database
         private static Action<IServiceCollection> WithFakes(ProbeResult? probe, IMigrationHistory history, IRepositoryQueries queries, params string[] alsoGet)
         {
             return services =>
@@ -332,6 +343,7 @@ namespace Dashboard.Tests
                 // Registered after Program's own, so these are the ones resolved
                 services.AddSingleton<IMigrationHistory>(history);
                 services.AddSingleton<IRepositoryQueries>(queries);
+                services.AddSingleton<IRepositoryListQueries>(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries()));
             };
         }
 
