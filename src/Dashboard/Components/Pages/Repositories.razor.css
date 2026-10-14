@@ -33,9 +33,20 @@
     margin: 0;
 }
 
-/* The bar sits between the toolbar and the grid */
-.bar {
+/* The bars sit between the toolbar and the grid. The space goes on each bar, not on a wrapper, so a bar Fluent hides
+   when dismissed leaves no gap. */
+.bars ::deep fluent-message-bar {
     margin-bottom: var(--spacingVerticalL);
+}
+
+/* Read by screen readers, not drawn: the Scan now column's header, as Repositories.dc.html has it */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
 }
 
 /* Name in semibold with the project under it in 12 px muted (decision 14) */
@@ -130,4 +141,19 @@
     background-color: var(--dash-severity-low);
     border-color: var(--dash-severity-low);
     color: var(--dash-severity-low-text);
+}
+
+/* Requested: Fluent's neutrals with a dashed stroke, held by the page until the scanner's run appears (Issue 3 design,
+   decisions 3 and 29) */
+.last-scan ::deep fluent-badge.status-requested {
+    background-color: var(--colorNeutralBackground1);
+    border: 1px dashed var(--colorNeutralStroke1);
+    color: var(--colorNeutralForeground2);
+}
+
+/* Scan now's Sending and Running carry the 12 px ring before the label (decision 9) */
+.grid ::deep fluent-button.scan-now fluent-spinner {
+    width: 12px;
+    height: 12px;
+    margin-inline-end: var(--spacingHorizontalS);
 }
