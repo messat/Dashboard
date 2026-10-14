@@ -43,7 +43,21 @@
     </div>
 }
 
-@if (_rows is not null && _rows.Count == 0)
+@if (_rows is null && !_readFailed)
+{
+    @* RepositoriesLoading.dc.html: the header row stays, with six shimmering skeleton rows under it at the grid's own
+       row size, and no data (decision 26) *@
+    <div class="grid" aria-busy="true">
+        <FluentDataGrid TGridItem="int" Items="@SkeletonRows" RowSize="DataGridRowSize.Medium">
+            <TemplateColumn Title="Repository"><FluentSkeleton Shimmer="true" Width="120px" Height="12px" /></TemplateColumn>
+            <TemplateColumn Title="Default branch"><FluentSkeleton Shimmer="true" Width="64px" Height="12px" /></TemplateColumn>
+            <TemplateColumn Title="Last scan"><FluentSkeleton Shimmer="true" Width="140px" Height="12px" /></TemplateColumn>
+            <TemplateColumn Title="Open findings"><FluentSkeleton Shimmer="true" Width="100px" Height="12px" /></TemplateColumn>
+            <TemplateColumn Title="Scan now" Width="120px"><FluentSkeleton Shimmer="true" Width="88px" Height="12px" /></TemplateColumn>
+        </FluentDataGrid>
+    </div>
+}
+else if (_rows is not null && _rows.Count == 0)
 {
     <div class="panel">
         <p>The scanner adds a repository the first time it scans it. Scan now appears on each row once a repository is here.</p>
@@ -143,6 +157,9 @@ else if (_rows is not null)
     internal static readonly TimeSpan ReReadInterval = TimeSpan.FromSeconds(10);
 
     public sealed record PersistedState(IReadOnlyList<RepositorySummary>? Rows, bool ReadFailed);
+
+    // The six placeholder rows the loading grid draws (decision 26)
+    private static readonly IQueryable<int> SkeletonRows = Enumerable.Range(1, 6).AsQueryable();
 
     // Null until a read succeeds; kept when a later read fails
     private IReadOnlyList<RepositorySummary>? _rows;

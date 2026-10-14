@@ -46,6 +46,8 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // RepositoriesLoading.dc.html: the header row stays, with six skeleton rows under it and no data (decision 26).
+        // v5's FluentSkeleton renders as div.fluent-skeleton.
         [Test]
         public void Render_WhileReading_SaysSo()
         {
@@ -56,8 +58,13 @@ namespace Dashboard.Tests.Components
 
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(TextOf(page), Does.Contain("Reading the scan database"));
-                    Assert.That(page.FindAll("table"), Is.Empty);
+                    Assert.That(page.Find(".count").TextContent, Is.EqualTo("Reading the scan database"));
+                    Assert.That(page.FindAll("thead th").Select(TextOf), Is.EqualTo(new[] { "Repository", "Default branch", "Last scan", "Open findings", "Scan now" }));
+                    Assert.That(Rows(page), Has.Count.EqualTo(6));
+                    Assert.That(Rows(page), Has.All.Matches<IElement>(row => row.QuerySelectorAll("td").Length == 5
+                        && row.QuerySelectorAll("td").All(cell => cell.QuerySelector(".fluent-skeleton") is not null && TextOf(cell).Length == 0)));
+                    Assert.That(page.FindAll(".name, fluent-badge"), Is.Empty);
+                    Assert.That(page.Find(".grid").GetAttribute("aria-busy"), Is.EqualTo("true"));
                 }
 
                 read.SetResult(SampleRepositories.Summaries());
