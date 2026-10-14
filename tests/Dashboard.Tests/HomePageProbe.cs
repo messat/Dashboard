@@ -25,6 +25,10 @@ namespace Dashboard.Tests
 
         // The status of each extra path the probe was asked to fetch after the home page, such as a stylesheet
         public Dictionary<string, HttpStatusCode> Statuses { get; } = new Dictionary<string, HttpStatusCode>();
+
+        // The body of each extra path, read to its end, so a streamed page's later updates and any error it ends in are
+        // kept as well as its first render
+        public Dictionary<string, string> Bodies { get; } = new Dictionary<string, string>();
     }
 
     // The paths a probe fetches after the home page, held as a service so the probe can be created by the host
@@ -96,6 +100,7 @@ namespace Dashboard.Tests
                         using (HttpResponseMessage response = await client.GetAsync(new Uri(path, UriKind.Relative)))
                         {
                             _result.Statuses[path] = response.StatusCode;
+                            _result.Bodies[path] = await response.Content.ReadAsStringAsync();
                         }
                     }
                 }

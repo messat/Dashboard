@@ -67,90 +67,103 @@
     }
 </div>
 
-@if (_rows is null && !_readFailed)
-{
-    @* RepositoriesLoading.dc.html: the header row stays, with six shimmering skeleton rows under it at the grid's own
-       row size, and no data (decision 26) *@
-    <div class="grid" aria-busy="true">
-        <FluentDataGrid TGridItem="int" Items="@SkeletonRows" RowSize="DataGridRowSize.Medium">
-            <TemplateColumn Title="Repository"><FluentSkeleton Shimmer="true" Width="120px" Height="12px" /></TemplateColumn>
-            <TemplateColumn Title="Default branch"><FluentSkeleton Shimmer="true" Width="64px" Height="12px" /></TemplateColumn>
-            <TemplateColumn Title="Last scan"><FluentSkeleton Shimmer="true" Width="140px" Height="12px" /></TemplateColumn>
-            <TemplateColumn Title="Open findings"><FluentSkeleton Shimmer="true" Width="100px" Height="12px" /></TemplateColumn>
-            <TemplateColumn Title="Scan now" Width="120px">
-                <HeaderCellTitleTemplate><span class="visually-hidden">Scan now</span></HeaderCellTitleTemplate>
-                <ChildContent><FluentSkeleton Shimmer="true" Width="88px" Height="12px" /></ChildContent>
-            </TemplateColumn>
-        </FluentDataGrid>
-    </div>
-}
-else if (_rows is not null && _rows.Count == 0)
+@{ IReadOnlyList<RepositorySummary> shown = Shown(); }
+@if (_rows is not null && _rows.Count == 0)
 {
     <div class="panel">
         <p>The scanner adds a repository the first time it scans it. Scan now appears on each row once a repository is here.</p>
     </div>
 }
-else if (_rows is not null)
+else if (_rows is not null && shown.Count == 0)
 {
-    IReadOnlyList<RepositorySummary> shown = Shown();
-    if (shown.Count == 0)
-    {
-        @* A search that matches nothing says so, rather than an empty grid that looks like a broken read (Issue 3 plan,
-           Review Focus 2) *@
-        <div class="panel">
-            <p>No repositories match "@SearchText".</p>
-        </div>
-    }
-    else
-    {
-        @* Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the two-line Repository
-           cell needs about 42 px as Repositories.dc.html draws it *@
-        <div class="grid">
-            <FluentDataGrid TGridItem="RepositorySummary" Items="@shown.AsQueryable()" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium">
-                <TemplateColumn Title="Repository">
+    @* A search that matches nothing says so, rather than an empty grid that looks like a broken read (Issue 3 plan,
+       Review Focus 2) *@
+    <div class="panel">
+        <p>No repositories match "@SearchText".</p>
+    </div>
+}
+else if (_rows is not null || !_readFailed)
+{
+    @* One grid for loading and for the rows. While the first read runs it holds RepositoriesLoading.dc.html: the header
+       row, six shimmering skeleton rows at the grid's own row size, and no data; once read, its items become the rows
+       (Issue 3 design, decision 26). Not two grids, one swapped for the other: a FluentDataGrid first drawn in a
+       streamed update draws its empty row and then, once its columns are collected, draws again without it in the same
+       render batch, and ASP.NET Core's streaming cannot send a batch naming a component already disposed, so the page
+       ended in "The renderer does not have a component" instead of its rows. This grid is first drawn in the first
+       render, which is not streamed, so the streamed update only changes its items.
+
+       Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the two-line Repository
+       cell needs about 42 px as Repositories.dc.html draws it *@
+    <div class="grid" aria-busy="@(_rows is null ? "true" : null)">
+        <FluentDataGrid TGridItem="RepositorySummary" Items="@(_rows is null ? SkeletonRows : shown.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium">
+            <TemplateColumn Title="Repository">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="120px" Height="12px" />
+                }
+                else
+                {
                     <div class="repository">
                         <span class="name" id="@AnchorId(context, "name")">@context.Name</span>
                         <span class="project">@ProjectLine(context)</span>
                     </div>
                     @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@
                     <FluentTooltip Anchor="@AnchorId(context, "name")" UseTooltipService="false">Azure DevOps ID @context.AzureDevOpsId</FluentTooltip>
-                </TemplateColumn>
-                <TemplateColumn Title="Default branch">
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Default branch">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="64px" Height="12px" />
+                }
+                else
+                {
                     <span class="branch">@context.DefaultBranch</span>
-                </TemplateColumn>
-                <TemplateColumn Title="Last scan">
-                    @if (_requested.RequestedAt(context.Id) is DateTimeOffset requestedAt)
-                    {
-                        @* Until the scanner's run appears, the person who clicked sees Requested and the time since the
-                           click, in Fluent's neutrals with a dashed stroke (decisions 3 and 29) *@
-                        <span class="last-scan">
-                            <FluentBadge Class="status-requested">Requested</FluentBadge>
-                            <span class="time" id="@AnchorId(context, "scan")">@RelativeTime.Format(requestedAt.UtcDateTime, Clock.GetUtcNow())</span>
-                            <FluentTooltip Anchor="@AnchorId(context, "scan")" UseTooltipService="false">@RelativeTime.Tooltip(requestedAt.UtcDateTime)</FluentTooltip>
-                        </span>
-                    }
-                    else if (context.LatestScan is LatestScan scan)
-                    {
-                        <span class="last-scan">
-                            <FluentBadge Class="@StatusClass(scan.Status)">
-                                @if (scan.Status == ScanRunStatus.Running)
-                                {
-                                    <FluentSpinner Size="SpinnerSize.Tiny" AppearanceInverted="true" />
-                                }
-                                @scan.Status
-                            </FluentBadge>
-                            <span class="time" id="@AnchorId(context, "scan")">@ScanTime(scan)</span>
-                            <FluentTooltip Anchor="@AnchorId(context, "scan")" UseTooltipService="false">@RelativeTime.Tooltip(scan.StartedUtc)</FluentTooltip>
-                        </span>
-                    }
-                    else
-                    {
-                        <span class="muted">Never scanned</span>
-                    }
-                </TemplateColumn>
-                <TemplateColumn Title="Open findings">
-                    @{ IReadOnlyList<(int Count, Severity Severity)> open = OpenCounts(context); }
-                    @if (open.Count == 0)
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Last scan">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="140px" Height="12px" />
+                }
+                else if (_requested.RequestedAt(context.Id) is DateTimeOffset requestedAt)
+                {
+                    @* Until the scanner's run appears, the person who clicked sees Requested and the time since the
+                       click, in Fluent's neutrals with a dashed stroke (decisions 3 and 29) *@
+                    <span class="last-scan">
+                        <FluentBadge Class="status-requested">Requested</FluentBadge>
+                        <span class="time" id="@AnchorId(context, "scan")">@RelativeTime.Format(requestedAt.UtcDateTime, Clock.GetUtcNow())</span>
+                        <FluentTooltip Anchor="@AnchorId(context, "scan")" UseTooltipService="false">@RelativeTime.Tooltip(requestedAt.UtcDateTime)</FluentTooltip>
+                    </span>
+                }
+                else if (context.LatestScan is LatestScan scan)
+                {
+                    <span class="last-scan">
+                        <FluentBadge Class="@StatusClass(scan.Status)">
+                            @if (scan.Status == ScanRunStatus.Running)
+                            {
+                                <FluentSpinner Size="SpinnerSize.Tiny" AppearanceInverted="true" />
+                            }
+                            @scan.Status
+                        </FluentBadge>
+                        <span class="time" id="@AnchorId(context, "scan")">@ScanTime(scan)</span>
+                        <FluentTooltip Anchor="@AnchorId(context, "scan")" UseTooltipService="false">@RelativeTime.Tooltip(scan.StartedUtc)</FluentTooltip>
+                    </span>
+                }
+                else
+                {
+                    <span class="muted">Never scanned</span>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Open findings">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="100px" Height="12px" />
+                }
+                else
+                {
+                    IReadOnlyList<(int Count, Severity Severity)> open = OpenCounts(context);
+                    if (open.Count == 0)
                     {
                         <span class="muted">No open findings</span>
                     }
@@ -170,24 +183,31 @@ else if (_rows is not null)
                             }
                         </span>
                     }
-                </TemplateColumn>
-                <TemplateColumn Title="Scan now" Width="120px">
-                    <HeaderCellTitleTemplate>
-                        @* Named for screen readers only, as Repositories.dc.html draws it: the buttons say what they do *@
-                        <span class="visually-hidden">Scan now</span>
-                    </HeaderCellTitleTemplate>
-                    <ChildContent>
-                        @{ ScanButtonState state = ButtonState(context); }
-                        @if (state == ScanButtonState.None)
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Scan now" Width="120px">
+                <HeaderCellTitleTemplate>
+                    @* Named for screen readers only, as Repositories.dc.html draws it: the buttons say what they do *@
+                    <span class="visually-hidden">Scan now</span>
+                </HeaderCellTitleTemplate>
+                <ChildContent>
+                    @if (IsSkeleton(context))
+                    {
+                        <FluentSkeleton Shimmer="true" Width="88px" Height="12px" />
+                    }
+                    else
+                    {
+                        ScanButtonState state = ButtonState(context);
+                        if (state == ScanButtonState.None)
                         {
-                            @* A local folder's row names a project Azure DevOps does not have, so it can never be scanned on
-                               demand (decision 9a) *@
+                            @* A local folder's row names a project Azure DevOps does not have, so it can never be scanned
+                               on demand (decision 9a) *@
                             <span class="muted">Local folder</span>
                         }
                         else
                         {
-                            @* Outline, not accent: one primary action per view. Only Scan now is enabled; Sending and Running
-                               carry the 12 px ring (decision 9). *@
+                            @* Outline, not accent: one primary action per view. Only Scan now is enabled; Sending and
+                               Running carry the 12 px ring (decision 9). *@
                             <FluentButton Class="scan-now" Appearance="ButtonAppearance.Outline" Disabled="@(state != ScanButtonState.ScanNow)"
                                           OnClick="@(() => RequestScanAsync(context))">
                                 @if (state == ScanButtonState.Sending || state == ScanButtonState.Running)
@@ -197,11 +217,11 @@ else if (_rows is not null)
                                 @ButtonLabel(state)
                             </FluentButton>
                         }
-                    </ChildContent>
-                </TemplateColumn>
-            </FluentDataGrid>
-        </div>
-    }
+                    }
+                </ChildContent>
+            </TemplateColumn>
+        </FluentDataGrid>
+    </div>
 }
 
 @code {
@@ -217,8 +237,12 @@ else if (_rows is not null)
 
     private sealed record GaveUpBar(int RepositoryId, string Name, int Key);
 
-    // The six placeholder rows the loading grid draws (decision 26)
-    private static readonly IQueryable<int> SkeletonRows = Enumerable.Range(1, 6).AsQueryable();
+    // The six placeholder rows the grid draws while the first read runs (Issue 3 design, decision 26). Their Ids are
+    // below zero, which no Repositories row's identity is, so each cell can tell a placeholder from a row read.
+    private static readonly IQueryable<RepositorySummary> SkeletonRows = Enumerable.Range(1, 6)
+        .Select(number => new RepositorySummary(-number, Guid.Empty, string.Empty, string.Empty, string.Empty, null, 0, 0, 0, 0))
+        .ToList()
+        .AsQueryable();
 
     // Null until a read succeeds; kept when a later read fails
     private IReadOnlyList<RepositorySummary>? _rows;
@@ -427,6 +451,12 @@ else if (_rows is not null)
         }
 
         return row.LatestScan?.Status == ScanRunStatus.Running ? ScanButtonState.Running : ScanButtonState.ScanNow;
+    }
+
+    // A placeholder row of the loading grid, which draws a skeleton in each cell (decision 26)
+    private static bool IsSkeleton(RepositorySummary row)
+    {
+        return row.Id < 0;
     }
 
     private static string ButtonLabel(ScanButtonState state)

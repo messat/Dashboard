@@ -221,6 +221,56 @@ namespace Dashboard.Tests
             Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
         }
 
+        // The status code alone missed a page that streamed its loading grid and then ended in the renderer's error
+        // instead of the rows: the served body must hold the rows and no error (Issue 3 design, decisions 1 and 26)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesTheRepositoriesRows()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/repositories")));
+
+            string page = RepositoriesBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("victim-repo"));
+                Assert.That(page, Does.Contain("DynamicsWorkbench"));
+                Assert.That(page, Does.Contain("6 repositories"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read is the path that streams: the loading grid first, then the rows, in the same response (Issue 3
+        // design, decision 26)
+        [Test]
+        public async Task RunAsync_WhenTheListReadIsSlow_StreamsTheLoadingGridThenTheRows()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeRepositoryListQueries slow = new FakeRepositoryListQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return SampleRepositories.Summaries();
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithListQueries(Fakes(result, "/repositories"), slow)));
+
+            string page = RepositoriesBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(page, Does.Contain("victim-repo"));
+                Assert.That(page, Does.Contain("DynamicsWorkbench"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("DynamicsWorkbench", StringComparison.Ordinal)));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
         // Scan now sends through the one QueueClient, and the page's button shares one ScanNow (Issue 3 design,
         // decision 19)
         [Test]
@@ -390,6 +440,22 @@ namespace Dashboard.Tests
         private static Action<IServiceCollection> Fakes(ProbeResult? probe, params string[] alsoGet)
         {
             return WithFakes(probe, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), SevenRepositories(), alsoGet);
+        }
+
+        // The given fakes, then these list queries, registered last so they are the ones the Repositories page resolves
+        private static Action<IServiceCollection> WithListQueries(Action<IServiceCollection> fakes, IRepositoryListQueries listQueries)
+        {
+            return services =>
+            {
+                fakes(services);
+                services.AddSingleton<IRepositoryListQueries>(listQueries);
+            };
+        }
+
+        // The Repositories page as served, decoded, or the probe's own failure when it was not fetched
+        private static string RepositoriesBody(ProbeResult result)
+        {
+            return result.Bodies.TryGetValue("/repositories", out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
         }
 
         private static FakeRepositoryQueries SevenRepositories()
