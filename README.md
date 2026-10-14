@@ -139,7 +139,7 @@ To check Scan now against the real queue and scanner, by hand. It needs the step
 
 7. The scanner's log lines for that scan carry the same correlation ID as step 3's line. Locally the scanner logs text, so find the ID in its line `Message ... correlation <id>`. In Azure the same join is a query on the `CorrelationId` property in Log Analytics.
 8. Click Scan now again and do not run the scanner. After 2 minutes the row goes back to the database's state, the button comes back, and an info bar says `The scan of {name} hasn't started yet.` The message is still on the queue: run the scanner to clear it.
-9. Stop Azurite and click Scan now. Within about 15 seconds the row's button comes back, an error bar says `Couldn't send the scan request. The error is in the log.`, and the log holds one Error line, `Scan request for {project}/{repository} could not be sent to scan-ondemand`.
+9. Stop Azurite and click Scan now. Within about 15 seconds the row's button comes back, an error bar says `Couldn't send the scan request. The error is in the log.`, and the log holds one Error line, `Scan request for {project}/{repository} was not sent to scan-ondemand within 15 seconds: the queue could not be reached`.
 
 ## Known limitations
 

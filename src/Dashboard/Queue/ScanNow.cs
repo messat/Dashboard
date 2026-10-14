@@ -41,7 +41,19 @@ namespace Dashboard.Queue
             {
                 repository = await _queries.GetAsync(repositoryId, cancellationToken);
             }
-            catch (Exception exception) when (!IsCallersCancellation(exception, cancellationToken))
+            catch (Exception exception) when (cancellationToken.IsCancellationRequested)
+            {
+                // The page went away mid-read. Microsoft.Data.SqlClient can report a cancelled command as a SqlException,
+                // so whatever the read threw goes through as the caller's own cancellation, unlogged: it is not a failed
+                // read (Issue 3 plan, Review Focus 5)
+                if (exception is OperationCanceledException)
+                {
+                    throw;
+                }
+
+                throw new OperationCanceledException("The read was cancelled by the caller.", exception, cancellationToken);
+            }
+            catch (Exception exception)
             {
                 _logger.LogError(exception, "Scan request not sent: repository {Id} could not be read from the scan database", repositoryId);
                 return ScanNowOutcome.NotSent;
@@ -82,11 +94,19 @@ namespace Dashboard.Queue
                         _logger.LogError(exception, "Scan request not sent: the queue {QueueName} does not exist", _queueName);
                         return ScanNowOutcome.NotSent;
                     }
+                    catch (OperationCanceledException exception) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                    {
+                        // The limit fired, not the caller: the SDK was still retrying a queue it could not reach, and the
+                        // cancellation it throws names neither, so the line says both. Still in the scope, so it carries
+                        // the CorrelationId. If the message did reach the queue, a second request is harmless (decisions
+                        // 6, 20 and 21).
+                        _logger.LogError(exception, "Scan request for {ProjectName}/{RepositoryName} was not sent to {QueueName} within 15 seconds: the queue could not be reached",
+                            request.ProjectName, request.RepositoryName, _queueName);
+                        return ScanNowOutcome.NotSent;
+                    }
                     catch (Exception exception) when (!IsCallersCancellation(exception, cancellationToken))
                     {
-                        // Includes the limit firing: the sender lets a cancellation of its token through, and only the
-                        // limit's token is cancelled here, not the caller's. If the message did reach the queue, a second
-                        // request is harmless (decisions 6 and 20).
+                        // Any other failure of the send (decision 21)
                         _logger.LogError(exception, "Scan request for {ProjectName}/{RepositoryName} could not be sent to {QueueName}",
                             request.ProjectName, request.RepositoryName, _queueName);
                         return ScanNowOutcome.NotSent;

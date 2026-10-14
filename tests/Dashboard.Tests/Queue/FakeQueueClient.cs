@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Azure;
 using Azure.Storage.Queues;
 using Azure.Storage.Queues.Models;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Dashboard.Tests.Queue
 {
@@ -45,12 +44,6 @@ namespace Dashboard.Tests.Queue
         public void HoldSends()
         {
             _holding = true;
-        }
-
-        // Registered after Program's own QueueClient, so it wins
-        public void ReplaceQueue(IServiceCollection services)
-        {
-            services.AddSingleton<QueueClient>(this);
         }
 
         // The overload ScanRequestSender calls. Any other would reach the real client, which this fake never set up.

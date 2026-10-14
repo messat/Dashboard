@@ -144,7 +144,8 @@ namespace Dashboard.Tests.Queue
             }
         }
 
-        // Decision 20: a person waiting at a button hears within 15 seconds, on the injected clock, not the SDK's 40
+        // Decision 20: a person waiting at a button hears within 15 seconds, on the injected clock, not the SDK's 40. The
+        // line says the limit fired and the queue could not be reached, since the cancellation alone names neither.
         [Test]
         public async Task RequestAsync_WhenTheSendTakesFifteenSeconds_GivesUpAndFails()
         {
@@ -164,8 +165,9 @@ namespace Dashboard.Tests.Queue
                 Assert.That(outcome, Is.EqualTo(ScanNowOutcome.NotSent));
                 Assert.That(_queue.Sent, Is.Empty);
                 Assert.That(error.Level, Is.EqualTo(LogLevel.Error));
-                Assert.That(error.Message, Is.EqualTo("Scan request for Kudos Wall/victim-repo could not be sent to scan-ondemand"));
+                Assert.That(error.Message, Is.EqualTo("Scan request for Kudos Wall/victim-repo was not sent to scan-ondemand within 15 seconds: the queue could not be reached"));
                 Assert.That(error.Exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(Guid.TryParse(ValueOf(error, "CorrelationId"), out Guid correlationId) && correlationId != Guid.Empty, Is.True);
             }
         }
 
@@ -205,6 +207,26 @@ namespace Dashboard.Tests.Queue
                 Assert.That(error.Level, Is.EqualTo(LogLevel.Error));
                 Assert.That(error.Message, Is.EqualTo("Scan request not sent: repository 1 could not be read from the scan database"));
                 Assert.That(error.Exception, Is.SameAs(failure));
+            }
+        }
+
+        // Microsoft.Data.SqlClient can report a command cancelled by the caller as a SqlException rather than a
+        // cancellation: the page went away, so it goes through as the caller's cancellation, with nothing sent or logged
+        [Test]
+        public void RequestAsync_WhenTheCallerCancelsAndTheReadThrowsAnotherException_LetsTheCancellationThrough()
+        {
+            _queries.GetFailure = new InvalidOperationException("Operation cancelled by user.");
+
+            using (CancellationTokenSource leaving = new CancellationTokenSource())
+            {
+                leaving.Cancel();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(async () => await _scanNow.RequestAsync(Row.Id, leaving.Token), Throws.InstanceOf<OperationCanceledException>());
+                    Assert.That(_queue.Attempts, Is.Zero);
+                    Assert.That(_logger.Collector.GetSnapshot(), Is.Empty);
+                }
             }
         }
 
