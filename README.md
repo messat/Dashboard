@@ -33,7 +33,22 @@ The dashboard reads RepoScanner's scan database and never changes it (DASH-ADR-0
    ```
 
 2. Open a new terminal, or restart Visual Studio or VS Code, so it sees the variable.
-3. Run the app and open the address it prints:
+3. Start Azurite, the local storage emulator, in a terminal of its own, as for the scanner. `--location` keeps the queues and messages between restarts:
+
+   ```
+   npm install -g azurite
+   azurite --location c:\azurite_data
+   ```
+
+   Then create `scan-ondemand`, the queue Scan now sends to, and the scanner's poison queue, `scan-ondemand-poison`, once. The dashboard never creates them: in Azure its identity may only add messages (Issue 3 design, decision 19). Creating one that exists already does nothing:
+
+   ```powershell
+   "scan-ondemand", "scan-ondemand-poison" | ForEach-Object { az storage queue create --name $_ --connection-string "UseDevelopmentStorage=true" --only-show-errors --output none }
+   ```
+
+   RepoScanner's `scripts/enqueue-local.ps1` creates them too, but adds a message as well.
+
+4. Run the app and open the address it prints:
 
    ```
    dotnet run --project src/Dashboard
@@ -47,8 +62,6 @@ The dashboard reads RepoScanner's scan database and never changes it (DASH-ADR-0
    [16:04:50 INF] Dashboard: Scan requests go to scan-ondemand
    [16:04:50 INF] Microsoft.Hosting.Lifetime: Now listening on: http://localhost:5196
    ```
-
-Azurite is not needed until Scan now sends (Issue 3): nothing contacts the queue before then.
 
 ## Settings
 
@@ -103,5 +116,4 @@ Scan database schema does not match, dashboard not started: no migrations are ap
 - The two copies of the data model, RepoScanner's and the dashboard's, are tied together only by that check.
 - Locally the dashboard connects to SQL Server as you, with your rights. RepoScanner ADR-008's read and write only identity applies in Azure, as `id-dashboard`. The code never changes the schema.
 - Anyone who can reach the app can use it: there is no sign-in until Easy Auth on App Service (DASH-ADR-001). Locally it listens on `localhost` only.
-- A missing or unreachable queue shows only when Scan now sends (Issue 3).
 - On a browser's first visit, Fluent's own colours can show until the browser connects and the theme is applied; later visits load in the theme.

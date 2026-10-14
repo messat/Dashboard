@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dashboard.Data;
+using Dashboard.Queue;
 using Dashboard.Tests.Data;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -216,6 +219,42 @@ namespace Dashboard.Tests
             await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/repositories")));
 
             Assert.That(result.Statuses["/repositories"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+        }
+
+        // Scan now sends through the one QueueClient, and the page's button shares one ScanNow (Issue 3 design,
+        // decision 19)
+        [Test]
+        public void CreateBuilder_RegistersScanNowOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IScanNow first = app.Services.GetRequiredService<IScanNow>();
+                IScanNow second = app.Services.GetRequiredService<IScanNow>();
+                ScanRequestSender firstSender = app.Services.GetRequiredService<ScanRequestSender>();
+                ScanRequestSender secondSender = app.Services.GetRequiredService<ScanRequestSender>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<ScanNow>());
+                    Assert.That(second, Is.SameAs(first));
+                    Assert.That(secondSender, Is.SameAs(firstSender));
+                }
+            }
+        }
+
+        // The dashboard makes no Azure DevOps call and holds no PAT: nothing that could make an HTTP call is registered
+        // (Issue 3 design, decision 30; criterion 4)
+        [Test]
+        public void CreateBuilder_RegistersNoHttpClient()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(app.Services.GetService<IHttpClientFactory>(), Is.Null);
+                    Assert.That(app.Services.GetService<HttpClient>(), Is.Null);
+                }
+            }
         }
 
         // A RepoScanner migration the dashboard has not been checked against: one line saying what to do, exit 1

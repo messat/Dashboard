@@ -191,6 +191,11 @@ namespace Dashboard
             // until Scan now sends (decision 13).
             builder.Services.AddSingleton<QueueClient>(services => QueueClients.Create(services.GetRequiredService<IOptions<QueueOptions>>().Value));
 
+            // Scan now: the enqueuer's sender on that client, and the click's read, send and log. One of each, shared by
+            // every circuit, since neither holds anything per click (Issue 3 design, decisions 18 to 22).
+            builder.Services.AddSingleton<ScanRequestSender>();
+            builder.Services.AddSingleton<IScanNow, ScanNow>();
+
             // Blazor Server: every page is interactive over the user's SignalR circuit (Issue 1 design, decision 4)
             builder.Services.AddRazorComponents()
                 .AddInteractiveServerComponents();
