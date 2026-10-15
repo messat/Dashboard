@@ -269,6 +269,32 @@ namespace Dashboard.Tests.Data
             }
         }
 
+        // A false positive whose day is now or already gone would be expired the moment it is saved: Open by decision 9, while
+        // the toast says Marked false positive. A dialog left open across midnight UTC could send one, so the service refuses a
+        // date at or before its now, before it so much as makes a context: nothing is read, saved or logged (decisions 9 and 40)
+        [TestCase("2026-10-15T12:00:00")]
+        [TestCase("2026-10-15T00:00:00")]
+        public void MarkFalsePositive_WithADateAtOrBeforeNow_Throws(string until)
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                SampleFindings.Insert(database, SampleFindings.Make(7, 4));
+                CountingFactory factory = new CountingFactory(database.Options);
+                FakeLogger<FindingTriage> logger = new FakeLogger<FindingTriage>();
+                FindingTriage triage = new FindingTriage(factory, new FakeTimeProvider(new DateTimeOffset(Now)), new FakeTriageActor(), logger);
+                DateTime passed = DateTime.SpecifyKind(DateTime.Parse(until, CultureInfo.InvariantCulture), DateTimeKind.Utc);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(async () => await triage.MarkFalsePositiveAsync(7, Reason, passed, CancellationToken.None), Throws.InstanceOf<ArgumentException>());
+                    Assert.That(factory.Created, Is.Zero);
+                    Assert.That(Read(database, 7).Status, Is.EqualTo(FindingStatus.Open));
+                    Assert.That(Events(database), Is.Empty);
+                    Assert.That(logger.Collector.Count, Is.Zero);
+                }
+            }
+        }
+
         // The limit is on the reason as saved, after trimming: 1000 characters with spaces around them fit the column
         [Test]
         public async Task MarkFalsePositive_With1000CharactersAfterTrimming_Saves()

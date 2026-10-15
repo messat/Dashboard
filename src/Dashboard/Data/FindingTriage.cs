@@ -45,6 +45,14 @@ namespace Dashboard.Data
             DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
             string actor = _actor.Name;
 
+            // A date at or before now would save a false positive already expired, Open by decision 9's rule, while the page
+            // says it was marked. Refused before anything is read, as a blank reason is: a dialog left open across midnight
+            // UTC could send one (decisions 9, 39 and 40).
+            if (suppressedUntilUtc is DateTime until && until <= nowUtc)
+            {
+                throw new ArgumentException($"A false positive cannot be suppressed until {until:O}, which is not after now, {nowUtc:O}.", nameof(suppressedUntilUtc));
+            }
+
             // Only while it is still Open by decision 9's rule, the rule the pages show it by: Open, or a false positive whose
             // date has passed (decision 40)
             TriageOutcome outcome = await SaveAsync(

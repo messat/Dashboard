@@ -10,6 +10,7 @@ using Dashboard.Components.Pages;
 using Dashboard.Data;
 using Dashboard.Tests.Data;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
@@ -372,6 +373,33 @@ namespace Dashboard.Tests.Components
                 page.Find("#scan-run-11-name").Click();
 
                 Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
+            }
+        }
+
+        // Enter, or the keypad's Enter, on the focused name: the browser follows the link, and Fluent's row hears the same key,
+        // which it takes as a click on the row, so plain Enter opened the findings twice, and Ctrl or Shift with Enter opened
+        // them in a new tab and moved this one too. The key stops at the link, so the row adds no navigation, and the link is
+        // left a plain link for the browser to follow, neither its click nor its key prevented (decision 48).
+        [TestCase("Enter")]
+        [TestCase("NumpadEnter")]
+        public void Name_Enter_IsTheLinksAndDoesNotRunTheRowsClick(string code)
+        {
+            using (BunitContext context = PageContext(FakeScanRunQueries.Returning(SampleScanRuns.PageOf(1, CompletedRun(11, 4))), out _, out _, out _))
+            {
+                IRenderedComponent<ScanActivity> page = WhenRead(context, "/scans", 1);
+                BunitNavigationManager navigation = context.Services.GetRequiredService<BunitNavigationManager>();
+                int navigations = navigation.History.Count;
+
+                page.Find("#scan-run-11-name").KeyDown(new KeyboardEventArgs { Key = "Enter", Code = code });
+                // The browser clicks a focused link when Enter goes down on it, and follows it itself
+                page.Find("#scan-run-11-name").Click();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(navigation.History, Has.Count.EqualTo(navigations), "The row's click added a navigation");
+                    Assert.That(page.Find("#scan-run-11-name").GetAttribute("href"), Is.EqualTo("/findings?repo=4"));
+                    Assert.That(FindingsTests.LinkDefaultsPrevented(page.Find("#scan-run-11-name")), Is.Empty);
+                }
             }
         }
 

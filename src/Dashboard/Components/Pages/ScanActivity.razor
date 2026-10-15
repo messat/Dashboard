@@ -102,8 +102,8 @@ else if (_page is not null || !_live.Failed)
        memory (decision 13). Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the
        two-line Repository cell needs about 42 px (decision 20).
 
-       A click on a row opens its repository's findings, except on its name's link, which stops the click (Issue 5 design,
-       decision 48). *@
+       A click on a row opens its repository's findings, except on its name's link, which stops the click and Enter (Issue 5
+       design, decision 48). *@
     <div class="grid @(_page is null ? null : "clickable")" aria-busy="@(_page is null ? "true" : null)">
         <FluentDataGrid TGridItem="ScanRunRow" Items="@(_page is null ? SkeletonRows : _page.Rows.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium"
                         OnRowClick="@OpenFindings">
@@ -117,9 +117,13 @@ else if (_page is not null || !_live.Failed)
                     <div class="repository">
                         @* A real link, so it can be middle-clicked, copied and followed from the keyboard, to the same findings
                            the row opens. It stops the click: otherwise a Ctrl-click, which the browser opens in a new tab,
-                           would also open the findings in this one. The handler is empty and is there to carry the
-                           stopPropagation, the pairing Blazor documents (Issue 5 design, decision 48). *@
-                        <a class="name" id="@AnchorId(context, "name")" href="@FindingsAddress(context)" @onclick="@(() => { })" @onclick:stopPropagation="true">@context.RepositoryName</a>
+                           would also open the findings in this one. It stops Enter too: Fluent's row takes Enter as a click on
+                           the row, so the findings would open twice, or Ctrl or Shift with Enter would open them in a new tab
+                           and move this one as well. Each handler is empty and is there to carry the stopPropagation, the
+                           pairing Blazor documents, and neither prevents the browser's own following of the link (Issue 5
+                           design, decision 48). *@
+                        <a class="name" id="@AnchorId(context, "name")" href="@FindingsAddress(context)" @onclick="@(() => { })" @onclick:stopPropagation="true"
+                           @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">@context.RepositoryName</a>
                         <span class="project">@ProjectLine(context)</span>
                     </div>
                     @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@

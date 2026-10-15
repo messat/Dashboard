@@ -91,7 +91,8 @@
     // The day chosen, or null for no end date; never earlier than tomorrow (decision 39)
     private DateTime? _until;
 
-    // The earliest day the picker allows, tomorrow in UTC, as every date in this system is (decision 40)
+    // The earliest day the picker allows, tomorrow in UTC, as every date in this system is (decision 40). Worked out when the
+    // dialog opens and again at Confirm, since the day can change while it is open (decision 39).
     private DateTime _tomorrow;
 
     private bool _saving;
@@ -191,6 +192,15 @@
         if (!CanConfirm || _shown is not ShownFinding shown)
         {
             return;
+        }
+
+        // Tomorrow again, by the clock now and not as it was when the dialog opened: one left open across midnight UTC would
+        // otherwise save a day that has begun, a false positive already expired, which the service refuses. A day before the
+        // new tomorrow moves to it, as a day typed before tomorrow does, and the picker shows the day saved (decision 39).
+        _tomorrow = Clock.GetUtcNow().UtcDateTime.Date.AddDays(1);
+        if (_until is DateTime chosen && chosen < _tomorrow)
+        {
+            _until = _tomorrow;
         }
 
         // This opening's, so an answer that comes after the dialog closed and opened again is not taken for the new one's

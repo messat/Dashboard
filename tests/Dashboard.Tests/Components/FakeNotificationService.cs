@@ -8,13 +8,15 @@ using Microsoft.JSInterop;
 
 namespace Dashboard.Tests.Components
 {
-    // One success toast as it was asked for: its words, and its action, the label Fluent draws as a link and the callback it
-    // runs when the person clicks it (Issue 5 design, decision 47). Both are null for a toast with no action.
-    internal sealed record ShownToast(string Title, string? Message, string? ActionLabel, Func<ToastEventArgs, Task>? Action);
+    // One toast as it was asked for: its intent, success, warning or error; its words; and its action, the label Fluent draws
+    // as a link and the callback it runs when the person clicks it (Issue 5 design, decision 47). Both are null for a toast with
+    // no action.
+    internal sealed record ShownToast(ToastIntent Intent, string Title, string? Message, string? ActionLabel, Func<ToastEventArgs, Task>? Action);
 
     // Stands in for Fluent's notification service, whose toasts need FluentProviders and the browser: records each success
-    // toast the page shows, as its words, title then message, as a person reads them, and as the toast with its action, which
-    // a test can click. Every member the page does not use refuses, so a new call shows up as a failing test.
+    // toast the page shows, as its words, title then message, as a person reads them, and every toast, success, warning or
+    // error, with its intent and its action, which a test can click. Every member the page does not use refuses, so a new call
+    // shows up as a failing test.
     //
     // INotificationService has internal members (its providers' bookkeeping) that no class outside Fluent can implement,
     // so this derives from Fluent's own NotificationService for those and implements every public member again,
@@ -29,7 +31,8 @@ namespace Dashboard.Tests.Components
 
         public List<string> SuccessToasts { get; } = new List<string>();
 
-        // The same toasts, each with its action
+        // Every toast, the success toasts and the warning and error toasts Undo shows once its page has gone, each with its
+        // intent and its action
         public List<ShownToast> Toasts { get; } = new List<ShownToast>();
 
         // Clicks the action of the toast at this index, the newest by default, as Fluent does when the person clicks the link:
@@ -45,7 +48,7 @@ namespace Dashboard.Tests.Components
         Task<ToastResult> INotificationService.ShowSuccessToastAsync(string title, string? message, int? lifetime, string? dismissLabel, Func<ToastEventArgs, Task>? dismissOnClickAsync)
         {
             SuccessToasts.Add(message is null ? title : $"{title} {message}");
-            Toasts.Add(new ShownToast(title, message, dismissLabel, dismissOnClickAsync));
+            Toasts.Add(new ShownToast(ToastIntent.Success, title, message, dismissLabel, dismissOnClickAsync));
 
             // Fluent makes ToastResult itself when a toast closes, and the page does not read it
             return Task.FromResult<ToastResult>(null!);
@@ -108,12 +111,14 @@ namespace Dashboard.Tests.Components
 
         Task<ToastResult> INotificationService.ShowWarningToastAsync(string title, string? message, int? lifetime, string? dismissLabel, Func<ToastEventArgs, Task>? dismissOnClickAsync)
         {
-            throw new NotSupportedException();
+            Toasts.Add(new ShownToast(ToastIntent.Warning, title, message, dismissLabel, dismissOnClickAsync));
+            return Task.FromResult<ToastResult>(null!);
         }
 
         Task<ToastResult> INotificationService.ShowErrorToastAsync(string title, string? message, int? lifetime, string? dismissLabel, Func<ToastEventArgs, Task>? dismissOnClickAsync)
         {
-            throw new NotSupportedException();
+            Toasts.Add(new ShownToast(ToastIntent.Error, title, message, dismissLabel, dismissOnClickAsync));
+            return Task.FromResult<ToastResult>(null!);
         }
 
         Task<ToastResult> INotificationService.ShowInfoToastAsync(string title, string? message, int? lifetime, string? dismissLabel, Func<ToastEventArgs, Task>? dismissOnClickAsync)

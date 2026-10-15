@@ -392,6 +392,33 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Enter, or the keypad's Enter, on the focused name: the browser follows the link, and Fluent's row hears the same key,
+        // which it takes as a click on the row, so plain Enter opened the findings twice, and Ctrl or Shift with Enter opened
+        // them in a new tab and moved this one too. The key stops at the link, so the row adds no navigation, and the link is
+        // left a plain link for the browser to follow, neither its click nor its key prevented (decision 48).
+        [TestCase("Enter")]
+        [TestCase("NumpadEnter")]
+        public void Name_Enter_IsTheLinksAndDoesNotRunTheRowsClick(string code)
+        {
+            using (BunitContext context = PageContext(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries(CompletedAtFive)), out _, out _, out _))
+            {
+                IRenderedComponent<Repositories> page = WhenRead(context, 6);
+                BunitNavigationManager navigation = context.Services.GetRequiredService<BunitNavigationManager>();
+                int navigations = navigation.History.Count;
+
+                page.Find("#repository-3-name").KeyDown(new KeyboardEventArgs { Key = "Enter", Code = code });
+                // The browser clicks a focused link when Enter goes down on it, and follows it itself
+                page.Find("#repository-3-name").Click();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(navigation.History, Has.Count.EqualTo(navigations), "The row's click added a navigation");
+                    Assert.That(page.Find("#repository-3-name").GetAttribute("href"), Is.EqualTo("/findings?repo=3"));
+                    Assert.That(FindingsTests.LinkDefaultsPrevented(page.Find("#repository-3-name")), Is.Empty);
+                }
+            }
+        }
+
         [Test]
         public void Search_ByName_FiltersAndCounts()
         {

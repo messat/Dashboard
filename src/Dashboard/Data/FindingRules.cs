@@ -27,7 +27,7 @@ namespace Dashboard.Data
             new FindingRule(
                 "SEC002",
                 "Azure Storage or Service Bus key",
-                "This shared key gives full access to the whole storage account or Service Bus namespace, not to one container or queue. Anyone who can read this repository can use it.",
+                "This shared key usually gives full access to the whole storage account or Service Bus namespace, unless its Service Bus policy is limited to one queue or topic. Anyone who can read this repository can use it.",
                 "Regenerate the key in the Azure portal so the exposed one stops working, then take it out of the code. Prefer a managed identity, which needs no key, or keep the key in Azure Key Vault."),
             new FindingRule(
                 "SEC003",
@@ -62,13 +62,13 @@ namespace Dashboard.Data
             new FindingRule(
                 "PKG002",
                 "Deprecated package",
-                "This version of the package is marked deprecated on nuget.org, which means its author has stopped maintaining it. It may never get another fix, security or otherwise.",
+                "This version of the package is marked deprecated on nuget.org: it is no longer maintained, or it has critical bugs, and the finding's message says which. It may never get another fix, security or otherwise.",
                 "Open the package page to read the author's notice and any package it suggests instead. Move to the suggested replacement, or to a newer version that is not deprecated, then rebuild and test."),
             new FindingRule(
                 "CP001",
                 "SQL built from strings",
                 "SQL built by joining strings can let a value change the query, which is SQL injection. Someone who controls that value could read or change data they should not reach.",
-                "Pass values as parameters, or use FromSql or ExecuteSql, which turn each value in an interpolated string into a parameter. Do not build the query with +, string.Format or string.Concat."),
+                "Pass each value as a parameter: add it to the command's Parameters, or pass an interpolated string straight to FromSql or ExecuteSql, which make its values parameters. Do not build the query with +, string.Format, string.Concat or an interpolated string passed to anything but FromSql or ExecuteSql: new SqlCommand($\"SELECT * FROM Users WHERE Id = {id}\") is built from strings too."),
             new FindingRule(
                 "CP002",
                 "Unsafe deserialisation",

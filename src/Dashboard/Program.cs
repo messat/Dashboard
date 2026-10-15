@@ -32,9 +32,11 @@ namespace Dashboard
         // The largest message a circuit accepts. A page view's persisted state, such as the Findings page's 50 rows, goes back
         // to the server in the message that starts the circuit, and SignalR closes a connection whose message is over its
         // limit, 32 KB by default: a page of findings is about 43 KB once protected and encoded, so with the default the
-        // Findings page's circuit closed as it started and nothing on the page worked. 512 KB holds a page of the largest
-        // findings the database can give, about 290 KB, and the app has 5 to 10 users on their own network (Issue 5 design,
-        // decision 30).
+        // Findings page's circuit closed as it started and nothing on the page worked. 512 KB holds a full page of ASCII
+        // findings with every column at its maximum, about 290 KB, and the app has 5 to 10 users on their own network (Issue 5
+        // design, decision 30). It does not hold every page the database can give: JSON writes each character outside ASCII,
+        // and each of <>&'"+, as a 6-byte \uXXXX escape, so such text at every maximum comes to about 1.5 MB, and the page
+        // would then stay non-interactive (the design's Known limitations).
         internal const int MaximumCircuitMessageBytes = 512 * 1024;
 
         // The return value is the process exit code (see ExitCodes)

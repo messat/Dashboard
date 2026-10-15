@@ -82,7 +82,7 @@ namespace Dashboard.Tests.Components
 
                     Assert.That(page.Find("fluent-text-input").GetAttribute("aria-label"), Is.EqualTo("Search file path or rule name"));
                     Assert.That(page.Find("fluent-text-input").GetAttribute("placeholder"), Is.EqualTo("Search file path or rule name"));
-                    // The search is capped at 200 characters, as the URL's is (Task 5 ruling 3)
+                    // The search is capped at 200 characters, as the URL's is (decision 26)
                     Assert.That(page.Find("fluent-text-input").GetAttribute("maxlength"), Is.EqualTo("200"));
                     Assert.That(page.FindAll(".toolbar a"), Is.Empty, "Clear filters is shown at the defaults");
                 }
@@ -598,6 +598,33 @@ namespace Dashboard.Tests.Components
                 Rows(page).Single().QuerySelector("a")!.Click();
 
                 Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
+            }
+        }
+
+        // Enter, or the keypad's Enter, on the focused Finding link: the browser follows the link, and Fluent's row hears the same
+        // key, which it takes as a click on the row, so plain Enter opened the finding twice, and Ctrl or Shift with Enter opened
+        // it in a new tab and moved this one too. The key stops at the link, so the row adds no navigation, and the link is left a
+        // plain link for the browser to follow, its address the finding's and neither its click nor its key prevented (decision 23).
+        [TestCase("Enter")]
+        [TestCase("NumpadEnter")]
+        public void FindingLink_Enter_IsTheLinksAndDoesNotRunTheRowsClick(string code)
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(1, SampleFindings.Row(40, 3))), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+                BunitNavigationManager navigation = context.Services.GetRequiredService<BunitNavigationManager>();
+                int navigations = navigation.History.Count;
+
+                FindingLink(page).KeyDown(new KeyboardEventArgs { Key = "Enter", Code = code });
+                // The browser clicks a focused link when Enter goes down on it, and follows it itself
+                FindingLink(page).Click();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(navigation.History, Has.Count.EqualTo(navigations), "The row's click added a navigation");
+                    Assert.That(FindingLink(page).GetAttribute("href"), Is.EqualTo("/findings/40"));
+                    Assert.That(LinkDefaultsPrevented(FindingLink(page)), Is.Empty);
+                }
             }
         }
 
@@ -1122,7 +1149,7 @@ namespace Dashboard.Tests.Components
         }
 
         // Undo after something else changed the finding: nothing is saved, and the page says so in the Changed bar and shows the
-        // latest state (decisions 41 and 47)
+        // latest state, with no toast, which is only for a page that has gone (decisions 41 and 47)
         [Test]
         public async Task Undo_AfterTheFindingChanged_ShowsTheChangedBar()
         {
@@ -1143,11 +1170,16 @@ namespace Dashboard.Tests.Components
                 await notifications.ClickActionAsync();
                 page.WaitForState(() => queries.ListCalls == 3 && page.FindAll("fluent-message-bar").Count == 1 && StatusOf(page, 0) == "Resolved");
 
-                Assert.That(TextOf(page.Find("fluent-message-bar")), Does.StartWith("This finding changed before your change was saved"));
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find("fluent-message-bar")), Does.StartWith("This finding changed before your change was saved"));
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked false positive" }));
+                }
             }
         }
 
-        // Undo when the save fails: the page shows the Failed bar, and nothing is read since nothing changed (decision 46)
+        // Undo when the save fails: the page shows the Failed bar, with no toast, and nothing is read since nothing changed
+        // (decisions 46 and 47)
         [Test]
         public async Task Undo_Failed_ShowsTheErrorBar()
         {
@@ -1171,6 +1203,7 @@ namespace Dashboard.Tests.Components
                 {
                     Assert.That(TextOf(page.Find("fluent-message-bar")), Is.EqualTo("Can't save the change right now. The error is in the log."));
                     Assert.That(queries.ListCalls, Is.EqualTo(2));
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked false positive" }));
                 }
             }
         }
@@ -1204,6 +1237,68 @@ namespace Dashboard.Tests.Components
                     Assert.That(triage.LastToken.CanBeCanceled, Is.False, "Not the closed page's token, which is cancelled");
                     Assert.That(queries.ListCalls, Is.EqualTo(2), "The closed page reads again for nothing, and so shows no Changed bar");
                     Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                }
+            }
+        }
+
+        // Undo clicked after leaving the page, when the save is not saved: the closed page has no bar to show it in, so the
+        // outcome is told in a toast of its own, a warning for Changed and an error for Failed, with no action, through the
+        // circuit's notification service, which outlives the page (decision 47)
+        [TestCase(TriageOutcome.Changed, ToastIntent.Warning, "SQL built from strings changed before the undo was saved, so nothing was saved.")]
+        [TestCase(TriageOutcome.Failed, ToastIntent.Error, "Can't save the change right now. The error is in the log.")]
+        public async Task Undo_NotSavedAfterThePageClosed_ShowsItsOutcomeInAToast(TriageOutcome outcome, ToastIntent intent, string message)
+        {
+            FindingRow open = SampleFindings.Row(40, 4);
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(SampleFindings.PageOf(1, open)),
+                () => Task.FromResult(SampleFindings.PageOf(1, open with { State = FindingState.Suppressed })));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=All", 1);
+                MarkFrom(page, 0);
+                page.WaitForState(() => queries.ListCalls == 2 && StatusOf(page, 0) == "Suppressed");
+                await context.DisposeComponentsAsync();
+                triage.Outcome = outcome;
+
+                await notifications.ClickActionAsync();
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked false positive", "Undo not saved" }));
+                    Assert.That(notifications.Toasts.Last(), Is.EqualTo(new ShownToast(intent, "Undo not saved", message, null, null)));
+                    Assert.That(queries.ListCalls, Is.EqualTo(2), "The closed page reads nothing");
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                }
+            }
+        }
+
+        // Undo saved after leaving the page needs no word: the toast that held it closes, and the finding is as it was before
+        [Test]
+        public async Task Undo_SavedAfterThePageClosed_ShowsNoToast()
+        {
+            FindingRow open = SampleFindings.Row(40, 4);
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(SampleFindings.PageOf(1, open)),
+                () => Task.FromResult(SampleFindings.PageOf(1, open with { State = FindingState.Suppressed })));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=All", 1);
+                MarkFrom(page, 0);
+                page.WaitForState(() => queries.ListCalls == 2 && StatusOf(page, 0) == "Suppressed");
+                await context.DisposeComponentsAsync();
+
+                await notifications.ClickActionAsync();
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.Calls.Last(), Is.EqualTo(new TriageCall("ReopenAsync", 40, null, null, FindingState.Suppressed)));
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked false positive" }));
                 }
             }
         }
@@ -1284,7 +1379,7 @@ namespace Dashboard.Tests.Components
             }
         }
 
-        // The first known status in URL order wins, ignoring case, and none known means Open (Task 5 ruling 1)
+        // The first known status in URL order wins, ignoring case, and none known means Open (Issue 5 plan, Review Focus 1)
         [TestCase("status=Resolved&status=Suppressed", FindingState.Resolved)]
         [TestCase("status=Nope&status=suppressed&status=All", FindingState.Suppressed)]
         [TestCase("status=1&status=Resolved", FindingState.Resolved)]
@@ -1307,7 +1402,7 @@ namespace Dashboard.Tests.Components
         }
 
         // The search is capped at 200 characters: a longer q is trimmed, then cut to its first 200 characters before the
-        // read, as the box's own limit would have (Task 5 ruling 3)
+        // read, as the box's own limit would have (decision 26)
         [Test]
         public void Open_WithAQueryOver200Characters_CutsItToTheFirst200()
         {
@@ -1328,7 +1423,7 @@ namespace Dashboard.Tests.Components
         }
 
         // Exactly 200 is kept whole, and the cut never splits an emoji, whose two halves are no text and would end the page
-        // when written back to the address (Task 5 ruling 3)
+        // when written back to the address (decision 26)
         [Test]
         public void Open_WithAQueryCutThroughAnEmoji_KeepsTheEmojiWhole()
         {
@@ -2414,6 +2509,22 @@ namespace Dashboard.Tests.Components
         private static IReadOnlyList<IElement> Rows(IRenderedComponent<Findings> page)
         {
             return page.FindAll("tbody tr").ToList();
+        }
+
+        // The Finding cell's link of the only row
+        private static IElement FindingLink(IRenderedComponent<Findings> page)
+        {
+            return Rows(page).Single().QuerySelector("a.finding-link")!;
+        }
+
+        // The events whose browser default a link's handlers prevent, as bUnit draws them: a link whose click or key is
+        // prevented is no longer followed by the browser
+        internal static IReadOnlyList<string> LinkDefaultsPrevented(IElement link)
+        {
+            return link.Attributes
+                .Select(attribute => attribute.Name)
+                .Where(name => name.EndsWith(":preventdefault", StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         // The Mark false positive button of the row at this index, or null when the row has none

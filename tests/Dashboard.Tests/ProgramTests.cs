@@ -705,10 +705,12 @@ namespace Dashboard.Tests
             }
         }
 
-        // The limit holds the largest page the database can give: 50 findings with every text at its column's length, written
-        // as JSON, protected (about 100 bytes more) and encoded as base64 (a third more), which is what the circuit sends back
+        // The limit holds a full page of ASCII findings at every maximum: 50 findings with every text at its column's length, in
+        // ASCII letters, written as JSON, protected (about 100 bytes more) and encoded as base64 (a third more), which is what
+        // the circuit sends back, about 290 KB. Not every page the database can give: JSON escapes text outside ASCII, and
+        // <>&'"+, as 6 bytes a character, which at every maximum comes to about 1.5 MB (Issue 5 design, Known limitations).
         [Test]
-        public void MaximumCircuitMessageBytes_HoldsAFullPageOfTheLargestFindings()
+        public void MaximumCircuitMessageBytes_HoldsAFullPageOfAsciiFindingsAtEveryMaximum()
         {
             FindingRow widest = new FindingRow(
                 int.MaxValue,

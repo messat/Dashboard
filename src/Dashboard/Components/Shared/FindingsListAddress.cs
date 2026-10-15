@@ -14,10 +14,12 @@ namespace Dashboard.Components.Shared
 
         // The address relative to the base, as NavigationManager.ToBaseRelativePath gives it, such as
         // "findings?severity=Critical". Kept as a path on this site however many slashes it starts with, since the finding's
-        // page follows it as a link and it must never name another site.
+        // page follows it as a link and it must never name another site. Backslashes are taken off with the slashes: browsers
+        // read a backslash in a link as a slash, so "/\host" would name another site as "//host" does (Issue 5 design,
+        // decision 35).
         public void Remember(string relativeAddress)
         {
-            Address = "/" + relativeAddress.TrimStart('/');
+            Address = "/" + relativeAddress.TrimStart('/', '\\');
         }
     }
 }

@@ -96,7 +96,7 @@ else if (_rows is not null || !_live.Failed)
        cell needs about 42 px as Repositories.dc.html draws it.
 
        A click on a row opens the repository's findings, except on its name's link and its Scan now button, which stop the
-       click (Issue 5 design, decision 48). *@
+       click and Enter (Issue 5 design, decision 48). *@
     <div class="grid @(_rows is null ? null : "clickable")" aria-busy="@(_rows is null ? "true" : null)">
         <FluentDataGrid TGridItem="RepositorySummary" Items="@(_rows is null ? SkeletonRows : shown.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium"
                         OnRowClick="@OpenFindings">
@@ -110,9 +110,13 @@ else if (_rows is not null || !_live.Failed)
                     <div class="repository">
                         @* A real link, so it can be middle-clicked, copied and followed from the keyboard, to the same findings
                            the row opens. It stops the click: otherwise a Ctrl-click, which the browser opens in a new tab,
-                           would also open the findings in this one. The handler is empty and is there to carry the
-                           stopPropagation, the pairing Blazor documents (Issue 5 design, decision 48). *@
-                        <a class="name" id="@AnchorId(context, "name")" href="@FindingsAddress(context)" @onclick="@(() => { })" @onclick:stopPropagation="true">@context.Name</a>
+                           would also open the findings in this one. It stops Enter too, as Scan now does: Fluent's row takes
+                           Enter as a click on the row, so the findings would open twice, or Ctrl or Shift with Enter would open
+                           them in a new tab and move this one as well. Each handler is empty and is there to carry the
+                           stopPropagation, the pairing Blazor documents, and neither prevents the browser's own following of
+                           the link (Issue 5 design, decision 48). *@
+                        <a class="name" id="@AnchorId(context, "name")" href="@FindingsAddress(context)" @onclick="@(() => { })" @onclick:stopPropagation="true"
+                           @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">@context.Name</a>
                         <span class="project">@ProjectLine(context)</span>
                     </div>
                     @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@

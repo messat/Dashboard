@@ -22,10 +22,10 @@ namespace Dashboard.Tests.Components
         public void Toasts_HaveTheirWordsAndTheirActions()
         {
             FakeNotificationService notifications = new FakeNotificationService();
-            TriageToasts toasts = new TriageToasts(notifications, new FakeFindingTriage(), (_, _) => Task.CompletedTask);
+            TriageToasts toasts = new TriageToasts(notifications, new FakeFindingTriage(), (_, _) => Task.FromResult(true));
 
             toasts.MarkedFalsePositive(40, "SQL built from strings");
-            toasts.MarkedResolved(40);
+            toasts.MarkedResolved(40, "SQL built from strings");
             toasts.Reopened("SQL built from strings");
 
             using (Assert.EnterMultipleScope())
@@ -56,7 +56,7 @@ namespace Dashboard.Tests.Components
             TriageToasts toasts = new TriageToasts(notifications, triage, (findingId, result) =>
             {
                 told.Add((findingId, result));
-                return Task.CompletedTask;
+                return Task.FromResult(true);
             });
             if (falsePositive)
             {
@@ -64,7 +64,7 @@ namespace Dashboard.Tests.Components
             }
             else
             {
-                toasts.MarkedResolved(41);
+                toasts.MarkedResolved(41, "SQL built from strings");
             }
 
             await notifications.ClickActionAsync();
@@ -88,9 +88,9 @@ namespace Dashboard.Tests.Components
             TriageToasts toasts = new TriageToasts(notifications, triage, (_, result) =>
             {
                 told.Add(result);
-                return Task.CompletedTask;
+                return Task.FromResult(true);
             });
-            toasts.MarkedResolved(41);
+            toasts.MarkedResolved(41, "SQL built from strings");
 
             Task undo = notifications.ClickActionAsync();
             bool toldWhileSaving = told.Count > 0;
@@ -118,7 +118,7 @@ namespace Dashboard.Tests.Components
             TriageToasts toasts = new TriageToasts(notifications, triage, (_, result) =>
             {
                 told.Add(result);
-                return Task.CompletedTask;
+                return Task.FromResult(true);
             });
             if (falsePositive)
             {
@@ -126,7 +126,7 @@ namespace Dashboard.Tests.Components
             }
             else
             {
-                toasts.MarkedResolved(41);
+                toasts.MarkedResolved(41, "SQL built from strings");
             }
 
             Task first = notifications.ClickActionAsync();
@@ -139,6 +139,54 @@ namespace Dashboard.Tests.Components
                 Assert.That(triage.Calls, Has.Count.EqualTo(1));
                 Assert.That(told, Is.EqualTo(new[] { TriageOutcome.Saved }));
             }
+        }
+
+        // Undo's outcome when the page could not show it, having closed or moved on to another finding: Changed and Failed are
+        // told in a toast of their own, through the notification service, which is the circuit's and outlives the page, with no
+        // action (decision 47). The finding is named as its toast named it, for Marked resolved's too, whose words do not.
+        [TestCase(true, TriageOutcome.Changed, ToastIntent.Warning, "SQL built from strings changed before the undo was saved, so nothing was saved.")]
+        [TestCase(true, TriageOutcome.Failed, ToastIntent.Error, "Can't save the change right now. The error is in the log.")]
+        [TestCase(false, TriageOutcome.Changed, ToastIntent.Warning, "Private key changed before the undo was saved, so nothing was saved.")]
+        [TestCase(false, TriageOutcome.Failed, ToastIntent.Error, "Can't save the change right now. The error is in the log.")]
+        public async Task Undo_NotShownByThePage_ShowsItsOutcomeInAToast(bool falsePositive, TriageOutcome outcome, ToastIntent intent, string message)
+        {
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage { Outcome = outcome };
+            TriageToasts toasts = new TriageToasts(notifications, triage, (_, _) => Task.FromResult(false));
+            if (falsePositive)
+            {
+                toasts.MarkedFalsePositive(41, "SQL built from strings");
+            }
+            else
+            {
+                toasts.MarkedResolved(41, "Private key");
+            }
+
+            await notifications.ClickActionAsync();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(notifications.Toasts, Has.Count.EqualTo(2));
+                Assert.That(notifications.Toasts.Last(), Is.EqualTo(new ShownToast(intent, "Undo not saved", message, null, null)));
+            }
+        }
+
+        // Saved needs no word, whether the page showed it or not: the toast that held Undo closes as it ends, and the finding is
+        // as it was before the action. Changed and Failed that the page showed are in its bar, so they need no toast either.
+        [TestCase(TriageOutcome.Saved, false)]
+        [TestCase(TriageOutcome.Saved, true)]
+        [TestCase(TriageOutcome.Changed, true)]
+        [TestCase(TriageOutcome.Failed, true)]
+        public async Task Undo_SavedOrShownByThePage_ShowsNoToast(TriageOutcome outcome, bool shownByThePage)
+        {
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage { Outcome = outcome };
+            TriageToasts toasts = new TriageToasts(notifications, triage, (_, _) => Task.FromResult(shownByThePage));
+            toasts.MarkedFalsePositive(41, "SQL built from strings");
+
+            await notifications.ClickActionAsync();
+
+            Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked false positive" }));
         }
 
         // Fluent's own toast, not the fake: the action is drawn as a link in the toast's action slot, labelled Undo, clicking it
@@ -155,10 +203,10 @@ namespace Dashboard.Tests.Components
                 TriageToasts toasts = new TriageToasts(context.Services.GetRequiredService<INotificationService>(), triage, (findingId, result) =>
                 {
                     told.Add((findingId, result));
-                    return Task.CompletedTask;
+                    return Task.FromResult(true);
                 });
 
-                toasts.MarkedResolved(41);
+                toasts.MarkedResolved(41, "SQL built from strings");
                 providers.WaitForState(() => providers.FindAll("fluent-toast-b fluent-link[slot='action']").Count == 1);
                 IReadOnlyList<string> beforeTheClick = providers.FindAll("fluent-toast-b").Select(toast => toast.GetAttribute("opened") ?? string.Empty).ToList();
                 string label = providers.Find("fluent-toast-b fluent-link[slot='action']").TextContent;

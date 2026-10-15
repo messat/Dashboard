@@ -11,8 +11,9 @@ namespace Dashboard.Data
     {
         // Marks the finding false positive while it is still Open by decision 9's rule, with the reason, trimmed, and the day it
         // ends at 00:00 UTC, or null for no end. A reason that is blank after trimming, or over 1000 characters after trimming,
-        // throws ArgumentException before anything is read or saved. Otherwise Saved, Changed or Failed, with each logged once;
-        // throws only when cancellationToken is cancelled.
+        // or an end at or before now, which would save a false positive already expired, throws ArgumentException before
+        // anything is read or saved. Otherwise Saved, Changed or Failed, with each logged once; throws only when
+        // cancellationToken is cancelled.
         Task<TriageOutcome> MarkFalsePositiveAsync(int findingId, string reason, DateTime? suppressedUntilUtc, CancellationToken cancellationToken);
 
         // Marks the finding resolved while it is still Open by decision 9's rule: Status Resolved and ResolvedUtc now, with a

@@ -446,10 +446,12 @@
         await ShowOutcomeAsync(outcome.Value, () => _toasts.MarkedFalsePositive(finding.Id, name.ToString()));
     }
 
-    // The header's Mark resolved: saved at once, with no dialog (decisions 42 and 47)
+    // The header's Mark resolved: saved at once, with no dialog (decisions 42 and 47). The toast is given the finding's name
+    // for the toast that says its Undo saved nothing, should the page have gone by then.
     private Task MarkResolvedAsync(FindingDetail finding)
     {
-        return SaveAsync(finding, token => Triage.MarkResolvedAsync(finding.Id, token), () => _toasts.MarkedResolved(finding.Id));
+        FindingName name = NameOf(finding);
+        return SaveAsync(finding, token => Triage.MarkResolvedAsync(finding.Id, token), () => _toasts.MarkedResolved(finding.Id, name.ToString()));
     }
 
     // The header's Reopen, from the state the page shows, Suppressed or Resolved (decisions 43 and 45)
@@ -524,18 +526,21 @@
         await _live.ReadAsync();
     }
 
-    // What Undo shows, told once its save has ended. The toast outlives the page, so Undo has saved whether the page is still
-    // open or not, and draws only while it is, and is still showing that finding: a closed page has no bar to show and nothing
-    // to read, and touching it would only fail, and another finding's page must not be told of this one's change (decision
-    // 47; Issue 5 plan, Review Focus 5). Undo is Fluent's callback, not an event of this page, so what it draws goes through
-    // the page's own dispatcher, and the page is checked again there, since it may have closed or moved on since.
-    private async Task AfterUndoAsync(int findingId, TriageOutcome outcome)
+    // What Undo shows, told once its save has ended, answering whether the page showed it. The toast outlives the page, so Undo
+    // has saved whether the page is still open or not, and draws only while it is, and is still showing that finding: a closed
+    // page has no bar to show and nothing to read, and touching it would only fail, and another finding's page must not be
+    // told of this one's change (decision 47; Issue 5 plan, Review Focus 5). A page that did not show it leaves it to
+    // TriageToasts, which tells a Changed or Failed Undo in a toast of its own (decision 47). Undo is Fluent's callback, not an
+    // event of this page, so what it draws goes through the page's own dispatcher, and the page is checked again there, since
+    // it may have closed or moved on since.
+    private async Task<bool> AfterUndoAsync(int findingId, TriageOutcome outcome)
     {
         if (_live.Stopping.IsCancellationRequested)
         {
-            return;
+            return false;
         }
 
+        bool shown = false;
         await InvokeAsync(async () =>
         {
             if (_live.Stopping.IsCancellationRequested || findingId != _shownId)
@@ -545,8 +550,19 @@
 
             // No toast of its own: the finding changes in place, and the toast that held Undo closes as it ends
             await ShowOutcomeAsync(outcome, () => { });
+
+            // Closed, or taken to another finding by Back or Forward, while it read the finding again: the bar was never drawn,
+            // or went with the finding
+            if (_live.Stopping.IsCancellationRequested || findingId != _shownId)
+            {
+                return;
+            }
+
             StateHasChanged();
+            shown = true;
         });
+
+        return shown;
     }
 
     // The rule's title, or for a package finding the package, its version and what is wrong with it (decision 14)

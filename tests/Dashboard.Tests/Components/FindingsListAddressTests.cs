@@ -29,10 +29,14 @@ namespace Dashboard.Tests.Components
         }
 
         // The Findings page hands over the address relative to the base, which has no slash; a slash first changes nothing, and
-        // however many there are the address stays on this site, since it is only ever followed from the finding's page
+        // however many there are the address stays on this site, since it is only ever followed from the finding's page. A
+        // backslash counts as a slash: browsers read "/\host" and "\\host" as another site's address, as they read "//host".
         [TestCase("findings?status=All", "/findings?status=All")]
         [TestCase("/findings?status=All", "/findings?status=All")]
         [TestCase("//elsewhere.example/findings", "/elsewhere.example/findings")]
+        [TestCase(@"\\elsewhere.example/findings", "/elsewhere.example/findings")]
+        [TestCase(@"/\elsewhere.example/findings", "/elsewhere.example/findings")]
+        [TestCase(@"\/elsewhere.example/findings", "/elsewhere.example/findings")]
         [TestCase("findings", "/findings")]
         public void Remember_GivesAnAddressOnThisSite(string relativeAddress, string expected)
         {

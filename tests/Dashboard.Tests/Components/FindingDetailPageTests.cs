@@ -605,7 +605,7 @@ namespace Dashboard.Tests.Components
         }
 
         // Undo after something else changed the finding: nothing is saved, and the page says so in the Changed bar and shows the
-        // latest state (decisions 41 and 47)
+        // latest state, with no toast, which is only for a page that has gone (decisions 41 and 47)
         [Test]
         public async Task Undo_AfterTheFindingChanged_ShowsTheChangedBar()
         {
@@ -629,11 +629,13 @@ namespace Dashboard.Tests.Components
                 {
                     Assert.That(TextOf(page.Find("fluent-message-bar[intent='warning']")), Does.StartWith("This finding changed before your change was saved"));
                     Assert.That(TextOf(page.Find(".title-line .finding-status fluent-badge")), Is.EqualTo("Suppressed"));
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked resolved" }));
                 }
             }
         }
 
-        // Undo when the save fails: the page shows the Failed bar, and nothing is read since nothing changed (decision 46)
+        // Undo when the save fails: the page shows the Failed bar, with no toast, and nothing is read since nothing changed
+        // (decisions 46 and 47)
         [Test]
         public async Task Undo_Failed_ShowsTheErrorBar()
         {
@@ -656,6 +658,7 @@ namespace Dashboard.Tests.Components
                 {
                     Assert.That(TextOf(page.Find("fluent-message-bar[intent='error']")), Is.EqualTo("Can't save the change right now. The error is in the log."));
                     Assert.That(queries.GetCalls, Is.EqualTo(2));
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked resolved" }));
                 }
             }
         }
@@ -694,10 +697,71 @@ namespace Dashboard.Tests.Components
             }
         }
 
-        // Back or Forward to another finding between the save and Undo: Undo still reopens the first finding, but its outcome
-        // is no news on the page that now shows another one, which reads nothing and draws no bar for it
+        // Undo clicked after leaving the page, when the save is not saved: the closed page has no bar to show it in, so the
+        // outcome is told in a toast of its own, a warning for Changed and an error for Failed, with no action, through the
+        // circuit's notification service, which outlives the page (decision 47)
+        [TestCase(TriageOutcome.Changed, ToastIntent.Warning, "SQL built from strings changed before the undo was saved, so nothing was saved.")]
+        [TestCase(TriageOutcome.Failed, ToastIntent.Error, "Can't save the change right now. The error is in the log.")]
+        public async Task Undo_NotSavedAfterThePageClosed_ShowsItsOutcomeInAToast(TriageOutcome outcome, ToastIntent intent, string message)
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+                await context.DisposeComponentsAsync();
+                triage.Outcome = outcome;
+
+                await notifications.ClickActionAsync();
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked resolved", "Undo not saved" }));
+                    Assert.That(notifications.Toasts.Last(), Is.EqualTo(new ShownToast(intent, "Undo not saved", message, null, null)));
+                    Assert.That(queries.GetCalls, Is.EqualTo(2), "The closed page reads nothing");
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                }
+            }
+        }
+
+        // Undo saved after leaving the page needs no word: the toast that held it closes, and the finding is as it was before
         [Test]
-        public async Task Undo_AfterAnotherFindingIsShown_ReopensAndDrawsNothing()
+        public async Task Undo_SavedAfterThePageClosed_ShowsNoToast()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+                await context.DisposeComponentsAsync();
+
+                await notifications.ClickActionAsync();
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.Calls.Last(), Is.EqualTo(new TriageCall("ReopenAsync", 40, null, null, FindingState.Resolved)));
+                    Assert.That(notifications.Toasts.Select(toast => toast.Title), Is.EqualTo(new[] { "Marked resolved" }));
+                }
+            }
+        }
+
+        // Back or Forward to another finding between the save and Undo: Undo still reopens the first finding, but its outcome
+        // is no news on the page that now shows another one, which reads nothing and draws no bar for it. The page did not show
+        // that nothing was saved, so a toast of its own says so, naming the first finding (decision 47).
+        [Test]
+        public async Task Undo_AfterAnotherFindingIsShown_DrawsNothingAndTellsItInAToast()
         {
             FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
                 _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
@@ -724,6 +788,7 @@ namespace Dashboard.Tests.Components
                     Assert.That(page.FindAll("fluent-message-bar"), Is.Empty);
                     Assert.That(TextOf(page.Find("nav[aria-label='Breadcrumb'] [aria-current='page']")), Is.EqualTo("SQL built from strings"));
                     Assert.That(page.FindAll(".meta .item").Select(TextOf), Does.Contain("Finding 41"));
+                    Assert.That(notifications.Toasts.Last(), Is.EqualTo(new ShownToast(ToastIntent.Warning, "Undo not saved", "SQL built from strings changed before the undo was saved, so nothing was saved.", null, null)));
                 }
             }
         }

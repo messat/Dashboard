@@ -176,6 +176,28 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // A dialog left open across midnight UTC: the tomorrow it opened with is today by Confirm, and that day at 00:00 UTC has
+        // passed, so the false positive would start out already expired. Confirm works tomorrow out again from the clock and
+        // moves an earlier day to it, as it does a day typed before tomorrow (decision 39).
+        [Test]
+        public async Task Confirm_AfterMidnightUtc_SavesTheNewTomorrow()
+        {
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = DialogContext(triage, out IRenderedComponent<MarkFalsePositiveDialog> host))
+            {
+                Task<TriageOutcome?> shown = Open(context, host);
+                host.Find("[aria-label='October 16']").Click();
+                Type(host, Reason);
+
+                // From 12:00 on 15 October to one second past midnight
+                context.Services.GetRequiredService<FakeTimeProvider>().Advance(TimeSpan.FromHours(12) + TimeSpan.FromSeconds(1));
+                Confirm(host).Click();
+                await shown.WaitAsync(AnswerTimeout);
+
+                Assert.That(triage.Calls.Single().SuppressedUntilUtc, Is.EqualTo(new DateTime(2026, 10, 17, 0, 0, 0, DateTimeKind.Utc)));
+            }
+        }
+
         // A second day typed before tomorrow is moved to tomorrow too, and the box shows it, though the dialog's value is the same
         // as after the first: the box never shows a day other than the one that would be saved
         [Test]
