@@ -1,4 +1,5 @@
-/* Repositories.dc.html (Issue 3 design, decisions 1, 14, 15 and 29), from Fluent's tokens and tokens.css only */
+/* Repositories.dc.html (Issue 3 design, decisions 1, 14, 15 and 29), from Fluent's tokens and tokens.css only. The scan run
+   status badges are ScanStatusBadge's (Issue 4 design, decision 6). */
 
 /* Beside the search box, 12 px muted */
 .count {
@@ -85,37 +86,6 @@
 
 .last-scan {
     gap: var(--spacingHorizontalS);
-}
-
-/* Scan run status: Running in Fluent's brand tokens with the 12 px ring, the rest in Issue 2's status colours */
-.last-scan ::deep fluent-badge.status-running {
-    background-color: var(--colorBrandBackground);
-    border-color: var(--colorBrandBackground);
-    color: var(--colorNeutralForegroundOnBrand);
-    gap: var(--spacingHorizontalXS);
-}
-
-.last-scan ::deep fluent-badge fluent-spinner {
-    width: 12px;
-    height: 12px;
-}
-
-.last-scan ::deep fluent-badge.status-completed {
-    background-color: var(--dash-status-completed);
-    border-color: var(--dash-status-completed);
-    color: var(--dash-status-completed-text);
-}
-
-.last-scan ::deep fluent-badge.status-partially-completed {
-    background-color: var(--dash-status-partially-completed);
-    border-color: var(--dash-status-partially-completed);
-    color: var(--dash-status-partially-completed-text);
-}
-
-.last-scan ::deep fluent-badge.status-failed {
-    background-color: var(--dash-status-failed);
-    border-color: var(--dash-status-failed);
-    color: var(--dash-status-failed-text);
 }
 
 /* Open findings: one badge per severity, in Issue 2's severity colours */

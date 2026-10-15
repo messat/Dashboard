@@ -11,6 +11,18 @@ Every page sits in the same shell, from the mockups in [docs/design/mockups](doc
                                  +--> [scan-ondemand queue] --> [Scanner]
 ```
 
+## Pages
+
+| Page | Address | What it shows |
+|---|---|---|
+| Home | `/` | A card saying what will show there, until Issue 6 gives it stat cards and charts |
+| Repositories | `/repositories` | Every repository the scanner has seen, its last scan and its open findings, with a Scan now button on each row |
+| Scan activity | `/scans` | Every scan run, newest first, so you can see the scanner is alive and which runs failed: each run's repository, when it started, its status and how long it took, 50 runs a page. A failed run has a red, labelled Failed badge; a run still going has Running and no duration yet. It only reads |
+
+Repositories and Scan activity read again every 10 seconds while they are open, so a Running run turns Completed or Failed without a reload.
+
+Scan activity's filters, a repository and any of the four statuses, are kept in its address, so a filtered view can be shared or bookmarked. `repo` is the repository's `Repositories.Id`, and `status` is repeated for each status chosen, by name: `Running`, `Completed`, `PartiallyCompleted` or `Failed`. For example, `/scans?repo=3&status=Running&status=Failed` shows repository 3's runs that are Running or Failed. A value the page does not know, such as a repository Id the database does not have or a status that is not one of the four, is ignored. A filter changed on the page rewrites the address in place, so Back leaves the page rather than undoing filters one by one. The page number is not in the address, and a filter change goes back to the first page.
+
 ## Build and test
 
 Needs the .NET 10 SDK: 10.0.401, or a later feature band, as `global.json` sets.
@@ -145,7 +157,8 @@ To check Scan now against the real queue and scanner, by hand. It needs the step
 
 - A new repository can be scanned on demand only after its first nightly scan, which writes its `Repositories` row.
 - A repository renamed in Azure DevOps keeps its old name in its row until the next nightly scan, so a Scan now before then fails the clone.
-- After a crash, a run stays Running and the button disabled for about 65 minutes, until the scanner takes it over.
+- After a crash, a run stays Running and the button disabled for about 65 minutes, until the scanner takes it over. Scan activity shows it Running, with no duration, until then.
+- On Scan activity's second page or later, each new run moves the rows down by one, so a row can slip onto the next page between re-reads.
 - Requested is seen only by the person who clicked, and a reload loses it.
 - Locally nothing starts the scanner when a message arrives: it is run by hand, so Requested gives up unless it is started within 2 minutes.
 - Every RepoScanner migration stops the dashboard until `ScanDatabaseSchema.ExpectedMigration` is updated, even one that touches nothing the dashboard reads. This is deliberate: someone checks the copy each time.

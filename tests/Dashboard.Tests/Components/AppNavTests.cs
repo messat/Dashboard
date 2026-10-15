@@ -14,9 +14,10 @@ namespace Dashboard.Tests.Components
     [TestFixture]
     public class AppNavTests
     {
-        // Repositories after Home, as Shell.dc.html orders them (Issue 3 design, decision 28)
+        // Repositories after Home, then Scan activity, as Shell.dc.html orders them; Issue 5 puts Findings between the last
+        // two (Issue 3 design, decision 28; Issue 4 design, decision 21)
         [Test]
-        public void Render_ListsHomeThenRepositories()
+        public void Render_ListsHomeRepositoriesThenScanActivity()
         {
             using (BunitContext context = FluentTestContext.Create())
             {
@@ -25,8 +26,8 @@ namespace Dashboard.Tests.Components
                 IElement[] links = nav.FindAll("a").ToArray();
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(links.Select(link => link.GetAttribute("href")), Is.EqualTo(new[] { "/", "/repositories" }), nav.Markup);
-                    Assert.That(links.Select(link => link.TextContent.Trim()), Is.EqualTo(new[] { "Home", "Repositories" }));
+                    Assert.That(links.Select(link => link.GetAttribute("href")), Is.EqualTo(new[] { "/", "/repositories", "/scans" }), nav.Markup);
+                    Assert.That(links.Select(link => link.TextContent.Trim()), Is.EqualTo(new[] { "Home", "Repositories", "Scan activity" }));
                 }
             }
         }
@@ -55,8 +56,27 @@ namespace Dashboard.Tests.Components
                 FluentNavItem[] items = nav.FindComponents<FluentNavItem>().Select(item => item.Instance).ToArray();
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(items.Select(item => item.Active), Is.EqualTo(new[] { false, true }));
+                    Assert.That(items.Select(item => item.Active), Is.EqualTo(new[] { false, true, false }));
                     Assert.That(nav.Find("[aria-current='page']").TextContent.Trim(), Is.EqualTo("Repositories"));
+                }
+            }
+        }
+
+        // Filtered too, as a shared link or Home's Needs attention opens it (Issue 4 design, decisions 11 and 21)
+        [Test]
+        public void Render_OnTheScansPage_MarksScanActivityActive()
+        {
+            using (BunitContext context = FluentTestContext.Create())
+            {
+                context.Services.GetRequiredService<NavigationManager>().NavigateTo("/scans?repo=3&status=Failed");
+
+                IRenderedComponent<AppNav> nav = context.Render<AppNav>();
+
+                FluentNavItem[] items = nav.FindComponents<FluentNavItem>().Select(item => item.Instance).ToArray();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(items.Select(item => item.Active), Is.EqualTo(new[] { false, false, true }));
+                    Assert.That(nav.Find("[aria-current='page']").TextContent.Trim(), Is.EqualTo("Scan activity"));
                 }
             }
         }

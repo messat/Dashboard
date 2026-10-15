@@ -139,13 +139,8 @@ else if (_rows is not null || !_readFailed)
                 else if (context.LatestScan is LatestScan scan)
                 {
                     <span class="last-scan">
-                        <FluentBadge Class="@StatusClass(scan.Status)">
-                            @if (scan.Status == ScanRunStatus.Running)
-                            {
-                                <FluentSpinner Size="SpinnerSize.Tiny" AppearanceInverted="true" />
-                            }
-                            @scan.Status
-                        </FluentBadge>
+                        @* The badge Scan activity draws too (Issue 4 design, decision 6) *@
+                        <ScanStatusBadge Status="@scan.Status" />
                         <span class="time" id="@AnchorId(context, "scan")">@ScanTime(scan)</span>
                         <FluentTooltip Anchor="@AnchorId(context, "scan")" UseTooltipService="false">@RelativeTime.Tooltip(scan.StartedUtc)</FluentTooltip>
                     </span>
@@ -246,6 +241,11 @@ else if (_rows is not null || !_readFailed)
 
     // Null until a read succeeds; kept when a later read fails
     private IReadOnlyList<RepositorySummary>? _rows;
+
+    // The ids of the rows whose name and project another row has too, worked out when _rows changes, not for each row
+    // drawn (Issue 4 design, decision 4)
+    private IReadOnlySet<int> _twins = new HashSet<int>();
+
     private bool _readFailed;
     private string? _search;
 
@@ -290,7 +290,7 @@ else if (_rows is not null || !_readFailed)
             && restored is not null
             && (restored.Rows is not null || restored.ReadFailed))
         {
-            _rows = restored.Rows;
+            SetRows(restored.Rows);
             _readFailed = restored.ReadFailed;
             return;
         }
@@ -478,7 +478,7 @@ else if (_rows is not null || !_readFailed)
                 Logger.LogInformation("The Repositories page can read the scan database again");
             }
 
-            _rows = rows;
+            SetRows(rows);
             _readFailed = false;
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
@@ -526,15 +526,22 @@ else if (_rows is not null || !_readFailed)
             : string.Create(CultureInfo.InvariantCulture, $"{Shown().Count} of {_rows.Count} {noun}");
     }
 
+    // Every place the rows change goes through here, the read and the state restored from prerendering, so the twins
+    // always match the rows drawn
+    private void SetRows(IReadOnlyList<RepositorySummary>? rows)
+    {
+        _rows = rows;
+        _twins = rows is null
+            ? new HashSet<int>()
+            : RepositoryLabel.Twins(rows.Select(row => (row.Id, row.Name, row.ProjectName)));
+    }
+
     // The project under the name, and the start of the Azure DevOps ID when another row has the same name and project,
-    // as the local database's two victim-repo rows in Kudos Wall do (decision 14)
+    // as the local database's two victim-repo rows in Kudos Wall do (Issue 3 design, decision 14, moved to RepositoryLabel
+    // by Issue 4 design, decision 4)
     private string ProjectLine(RepositorySummary row)
     {
-        bool twin = _rows!.Any(other => other.Id != row.Id
-            && string.Equals(other.Name, row.Name, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(other.ProjectName, row.ProjectName, StringComparison.OrdinalIgnoreCase));
-
-        return twin ? $"{row.ProjectName} · {row.AzureDevOpsId.ToString()[..8]}" : row.ProjectName;
+        return RepositoryLabel.ProjectLine(row.ProjectName, row.AzureDevOpsId, _twins.Contains(row.Id));
     }
 
     // Recomputed at each render, so each re-read moves the times on (decision 15)
@@ -562,18 +569,6 @@ else if (_rows is not null || !_readFailed)
     private static string AnchorId(RepositorySummary row, string cell)
     {
         return string.Create(CultureInfo.InvariantCulture, $"repository-{row.Id}-{cell}");
-    }
-
-    // The badge colours in Repositories.razor.css, from tokens.css and Fluent's brand tokens (decision 29)
-    private static string StatusClass(ScanRunStatus status)
-    {
-        return status switch
-        {
-            ScanRunStatus.Running => "status-running",
-            ScanRunStatus.Completed => "status-completed",
-            ScanRunStatus.PartiallyCompleted => "status-partially-completed",
-            _ => "status-failed"
-        };
     }
 
     private static string SeverityClass(Severity severity)

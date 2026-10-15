@@ -1,0 +1,127 @@
+/* ScanActivity.dc.html (Issue 4 design, decisions 1, 4, 7, 10, 12 and 16 to 18), from Fluent's tokens and tokens.css only,
+   as Repositories.razor.css. The status badges are ScanStatusBadge's (decision 6). */
+
+/* Beside the filters, 12 px muted */
+.count {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The four chips in a row, 4 px apart, labelled as one group */
+.status-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--spacingHorizontalXS);
+}
+
+/* Each chip's 10 px dot before its name, in its badge's colour: Running in Fluent's brand colour, the rest in Issue 2's
+   status colours, the same tokens ScanStatusBadge uses (decision 10) */
+.dot {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: var(--borderRadiusCircular);
+    margin-inline-end: var(--spacingHorizontalSNudge);
+}
+
+.dot.status-running {
+    background-color: var(--colorBrandBackground);
+}
+
+.dot.status-completed {
+    background-color: var(--dash-status-completed);
+}
+
+.dot.status-partially-completed {
+    background-color: var(--dash-status-partially-completed);
+}
+
+.dot.status-failed {
+    background-color: var(--dash-status-failed);
+}
+
+/* A disabled chip's dot faded with its label, as ScanActivityLoading.dc.html draws it */
+.status-chips ::deep fluent-toggle-button[disabled] .dot {
+    opacity: 0.5;
+}
+
+/* The grid in a white box that scrolls sideways when the window is narrow, as the shell holds at 1024 px */
+.grid {
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    overflow-x: auto;
+}
+
+.grid ::deep table {
+    min-width: 800px;
+}
+
+/* The paginator under the grid, when more than one page of runs matches (decision 13) */
+.pager {
+    margin-top: var(--spacingVerticalM);
+}
+
+/* No runs and no match: the same white box, the text muted and centred (ScanActivityEmpty.dc.html) */
+.panel {
+    padding: var(--spacingVerticalXXXL) var(--spacingHorizontalXXL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    text-align: center;
+    color: var(--colorNeutralForeground3);
+}
+
+.panel h2 {
+    margin: 0 0 var(--spacingVerticalS);
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+}
+
+.panel p {
+    margin: 0;
+}
+
+/* The read-failed bar sits between the toolbar and the grid, the space on the bar itself, as on Repositories */
+.bars ::deep fluent-message-bar {
+    margin-bottom: var(--spacingVerticalL);
+}
+
+/* Read by screen readers, not drawn: "Not finished" in place of a Running run's duration (decision 7) */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Name in semibold with the project under it in 12 px muted (decision 4) */
+.repository {
+    display: flex;
+    flex-direction: column;
+}
+
+.name {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.project {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase100);
+    color: var(--colorNeutralForeground3);
+}
+
+/* Durations in figures of one width, so they line up down the column, as the mockup sets them */
+.duration {
+    font-family: var(--fontFamilyMonospace);
+}
+
+.muted {
+    color: var(--colorNeutralForeground3);
+}

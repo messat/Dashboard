@@ -1,0 +1,577 @@
+@page "/scans"
+@attribute [StreamRendering]
+@implements IDisposable
+@using System
+@using System.Collections.Generic
+@using System.Globalization
+@using System.Linq
+@using System.Threading
+@using Dashboard.Data
+@using Microsoft.Extensions.Logging
+@inject IScanRunQueries Queries
+@inject TimeProvider Clock
+@inject ILogger<ScanActivity> Logger
+@inject PersistentComponentState ApplicationState
+@inject NavigationManager Navigation
+
+@* ScanActivity.dc.html: every scan run, newest first, with its repository, when it started, its status and how long it took,
+   filtered by repository and status from the URL, 50 runs a page, re-read every 10 seconds. It only reads. Rows are not
+   links until Findings exists (Issue 4 design, decisions 1 to 3, 13 to 15; criterion 4). *@
+<PageHeader Title="Scan activity" Subtitle="Every scan run, newest first, so you can see the scanner is alive and which runs failed.">
+    <Filters>
+        @* Every repository, with or without runs, each labelled as its Repository cell is, so twins are told apart (decisions
+           4 and 10). Named for screen readers only, as the mockup's label is: the dropdown's own button takes its name from
+           a field label, else the placeholder, else "Select an option" (Fluent's Select.Initialize), and not from the
+           AriaLabel on the element around it, so the name is the placeholder too. An option is always selected, so the
+           placeholder is never drawn. Wider than the mockup's 200 px, which held only "All repositories": a twin's label,
+           "victim-repo · Kudos Wall · 36c582af", needs about 280 px. Disabled until the first read, which brings the
+           options. *@
+        <FluentSelect TOption="string" TValue="string" AriaLabel="Repository" Placeholder="Repository" Width="280px" Disabled="@FiltersDisabled"
+                      Value="@RepositoryValue" ValueChanged="@((string? value) => SelectRepositoryAsync(value))">
+            @* Selected given to each option on every render: Fluent marks an option selected only when it is first drawn, so a
+               filter changed by the URL would otherwise leave the old option marked *@
+            <FluentOption TValue="string" Value="@AllRepositories" Text="All repositories" Selected="@(RepositoryValue == AllRepositories)" />
+            @foreach (RepositoryOption option in _repositories ?? Array.Empty<RepositoryOption>())
+            {
+                string value = OptionValue(option.Id);
+                <FluentOption @key="@option.Id" TValue="string" Value="@value" Text="@OptionLabel(option)" Selected="@(RepositoryValue == value)" />
+            }
+        </FluentSelect>
+
+        @* Four chips, one per status in the enum's order, each with a 10 px dot in its badge's colour and its name, so colour
+           never carries the meaning alone. None pressed shows every status; one or more show the runs with any of them
+           (decision 10). *@
+        <div class="status-chips" role="group" aria-label="Status">
+            @foreach (ScanRunStatus status in AllStatuses)
+            {
+                @* Fluent's toggle button flips its own Pressed on a click; the page sets it back from its filters on the
+                   render that follows, so the two never disagree *@
+                <FluentToggleButton Shape="ButtonShape.Circular" Pressed="@_statuses.Contains(status)" Disabled="@FiltersDisabled"
+                                    OnClick="@(() => ToggleStatusAsync(status))">
+                    <span class="dot @StatusClass(status)"></span>@status
+                </FluentToggleButton>
+            }
+        </div>
+
+        @if (CountText() is string count)
+        {
+            <span class="count">@count</span>
+        }
+    </Filters>
+</PageHeader>
+
+@* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page (decision
+   19). The space goes on the bar, as on Repositories. *@
+@if (_readFailed)
+{
+    <div class="bars">
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+            <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
+        </FluentMessageBar>
+    </div>
+}
+
+@if (_page is not null && _page.TotalCount == 0)
+{
+    @* ScanActivityEmpty.dc.html: no runs at all, whatever the filters (decision 17) *@
+    <div class="panel">
+        <h2>No scans yet</h2>
+        <p>The nightly job adds a row the first time it runs. Scan now on a repository adds one straight away.</p>
+    </div>
+}
+else if (_page is not null && _page.MatchingCount == 0)
+{
+    @* Runs exist but none match: an empty grid would look like a broken read, so the page says so, with the way back to
+       every run (decision 18) *@
+    <div class="panel">
+        <p>No scan runs match these filters. <a href="/scans">Clear filters</a></p>
+    </div>
+}
+else if (_page is not null || !_readFailed)
+{
+    @* One grid for loading and for the rows, as on Repositories. While the first read runs it holds
+       ScanActivityLoading.dc.html: the header row, six shimmering skeleton rows at the grid's own row size, and no data;
+       once read, its items become the rows (decision 16). Not two grids, one swapped for the other: a FluentDataGrid first
+       drawn in a streamed update draws its empty row and then, once its columns are collected, draws again without it in
+       the same render batch, and ASP.NET Core's streaming cannot send a batch naming a component already disposed, so the
+       page would end in "The renderer does not have a component" instead of its rows. This grid is first drawn in the
+       first render, which is not streamed, so the streamed update only changes its items.
+
+       The grid is given only the page of rows read, not the paginator's state: given that, it would page the 50 rows in
+       memory (decision 13). Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the
+       two-line Repository cell needs about 42 px (decision 20). *@
+    <div class="grid" aria-busy="@(_page is null ? "true" : null)">
+        <FluentDataGrid TGridItem="ScanRunRow" Items="@(_page is null ? SkeletonRows : _page.Rows.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium">
+            <TemplateColumn Title="Repository">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="120px" Height="12px" />
+                }
+                else
+                {
+                    <div class="repository">
+                        <span class="name" id="@AnchorId(context, "name")">@context.RepositoryName</span>
+                        <span class="project">@ProjectLine(context)</span>
+                    </div>
+                    @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@
+                    <FluentTooltip Anchor="@AnchorId(context, "name")" UseTooltipService="false">Azure DevOps ID @context.AzureDevOpsId</FluentTooltip>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Started" Width="220px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="72px" Height="12px" />
+                }
+                else
+                {
+                    @* Recomputed at each render, so each re-read moves the times on (decision 5) *@
+                    <span class="time" id="@AnchorId(context, "started")">@RelativeTime.Format(context.StartedUtc, Clock.GetUtcNow())</span>
+                    <FluentTooltip Anchor="@AnchorId(context, "started")" UseTooltipService="false">@RelativeTime.Tooltip(context.StartedUtc)</FluentTooltip>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Status" Width="200px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="90px" Height="14px" />
+                }
+                else
+                {
+                    @* The badge Repositories' Last scan draws: a failed run stands out by its red, labelled badge alone,
+                       never by a tinted row (decision 6; criterion 3) *@
+                    <ScanStatusBadge Status="@context.Status" />
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Duration" Width="120px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="36px" Height="12px" />
+                }
+                else if (Duration.Format(context.StartedUtc, context.CompletedUtc) is string duration)
+                {
+                    <span class="duration">@duration</span>
+                }
+                else
+                {
+                    @* No CompletedUtc yet: a hyphen for the eye, which a screen reader skips for "Not finished" (decision 7) *@
+                    <span class="muted" aria-hidden="true">-</span>
+                    <span class="visually-hidden">Not finished</span>
+                }
+            </TemplateColumn>
+        </FluentDataGrid>
+    </div>
+
+    @* Only when more than one page of runs matches (decision 13). In the page's own element, which its scoped styles reach. *@
+    @if (_page is not null && _page.MatchingCount > PageSize)
+    {
+        <div class="pager">
+            <FluentPaginator State="@_pagination" CurrentPageIndexChanged="@ShowPageAsync" />
+        </div>
+    }
+}
+
+@code {
+    // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
+    // render reads and persists what it found under this key, and the second takes it, so a page view starts with one
+    // read, not two (Issue 4 design, decision 14; as Repositories).
+    internal const string PersistedStateKey = "Dashboard.ScanActivity.Page";
+
+    // Runs a page, each page read on its own in SQL: the table only grows, so reading all of it every 10 seconds would get
+    // slower forever (decision 13)
+    internal const int PageSize = 50;
+
+    // While the page is open and connected it reads the current page again this often (decision 14)
+    internal static readonly TimeSpan ReReadInterval = TimeSpan.FromSeconds(10);
+
+    public sealed record PersistedState(ScanRunPage? Page, IReadOnlyList<RepositoryOption>? Repositories, bool ReadFailed);
+
+    // The "All repositories" option's value: not a number, so it never names a repository
+    private const string AllRepositories = "";
+
+    // The chips' order, the URL's and the query's: the enum's (Issue 4 plan, Global Constraints)
+    private static readonly IReadOnlyList<ScanRunStatus> AllStatuses = Enum.GetValues<ScanRunStatus>();
+
+    // The six placeholder rows the grid draws while the first read runs (decision 16). Their Ids are below zero, which no
+    // ScanRuns row's identity is, so each cell can tell a placeholder from a row read.
+    private static readonly IQueryable<ScanRunRow> SkeletonRows = Enumerable.Range(1, 6)
+        .Select(number => new ScanRunRow(-number, 0, Guid.Empty, string.Empty, string.Empty, ScanRunStatus.Running, DateTime.MinValue, null))
+        .ToList()
+        .AsQueryable();
+
+    // The URL's filters (decision 11). The repository is read as a string and parsed here: Blazor throws on a query value
+    // that will not parse as int?, and a hand-edited link must not break the page (Issue 4 plan, Review Focus 1).
+    [SupplyParameterFromQuery(Name = "repo")]
+    public string? Repo { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    public string[]? Status { get; set; }
+
+    // The page's own filters: taken from the URL when it opens or the URL changes, and changed on the page, which writes
+    // them back to the URL. The repository is kept as the URL gave it, and left out of the read while the repository list
+    // does not have it.
+    private int? _repositoryId;
+    private IReadOnlyList<ScanRunStatus> _statuses = Array.Empty<ScanRunStatus>();
+
+    // The paginator's state is the page's, not the grid's: the page sets its total from each read and reads the page it
+    // moves to. Its CurrentPageIndex is the page number every read takes.
+    private readonly PaginationState _pagination = new PaginationState { ItemsPerPage = PageSize };
+
+    // Null until a read succeeds; kept, with the repository list read beside it, when a later read fails
+    private ScanRunPage? _page;
+    private IReadOnlyList<RepositoryOption>? _repositories;
+
+    // The ids of the repositories whose name and project another has too, worked out from the repository list each time it
+    // is set, not from the page of runs, so the rule holds when the other twin has no run on the page (decision 4)
+    private IReadOnlySet<int> _twins = new HashSet<int>();
+
+    // Whether the rows shown were read with a filter, for "3 of 14 scan runs" (decision 12)
+    private bool _filtered;
+
+    private bool _readFailed;
+
+    // Each read, first, re-read or for a change, takes the next number. An answer from a read older than the newest
+    // started is dropped, so the rows of a filter no longer chosen never replace the newer filter's (Issue 4 plan, Review
+    // Focus 3).
+    private int _readsStarted;
+
+    // True from the start of the newest read to its end, so a tick that comes meanwhile is skipped, not queued
+    private volatile bool _reading;
+    private PeriodicTimer? _timer;
+    private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+    private PersistingComponentStateSubscription _persisting;
+
+    // Disabled until a read succeeds: while the first read runs (ScanActivityLoading.dc.html), and while it has failed,
+    // when there are no repositories to choose from. Enabled with no runs at all (decision 17).
+    private bool FiltersDisabled
+    {
+        get
+        {
+            return _page is null;
+        }
+    }
+
+    // The value of the option the select shows: the repository's, or "All repositories" for none or one not in the list
+    private string RepositoryValue
+    {
+        get
+        {
+            return KnownRepositoryId(_repositories) is int id ? OptionValue(id) : AllRepositories;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
+
+        // The URL's filters first, so the first read, here or in prerendering, is the filtered one (decision 11)
+        _repositoryId = QueryRepositoryId();
+        _statuses = QueryStatuses();
+
+        // A state from a read that had not finished says nothing, so the page reads for itself. A failure passed over from
+        // prerendering is shown, already logged, and the timer tries again (decision 19). Prerendering read the same URL,
+        // so the restored page was read with these filters.
+        if (ApplicationState.TryTakeFromJson<PersistedState>(PersistedStateKey, out PersistedState? restored)
+            && restored is not null
+            && (restored.Page is not null || restored.ReadFailed))
+        {
+            _readFailed = restored.ReadFailed;
+            if (restored.Page is not null)
+            {
+                IReadOnlyList<RepositoryOption> repositories = restored.Repositories ?? Array.Empty<RepositoryOption>();
+                await SetPageAsync(restored.Page, repositories, FilterFor(repositories));
+            }
+
+            return;
+        }
+
+        // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query
+        await ReadAsync(_stopping.Token);
+    }
+
+    // Blazor sets the query parameters on the first render and again on each navigation to this page: a link, the nav item
+    // clicked while filtered, or the page's own write to the URL. The URL's filters are taken, and read, only when they
+    // differ from the page's own, so the page's own write comes back equal and is not read twice (Issue 4 plan, Review
+    // Focus 2). Compared by content: a filter's statuses are a list.
+    protected override async Task OnParametersSetAsync()
+    {
+        int? repositoryId = QueryRepositoryId();
+        IReadOnlyList<ScanRunStatus> statuses = QueryStatuses();
+        if (repositoryId == _repositoryId && statuses.SequenceEqual(_statuses))
+        {
+            return;
+        }
+
+        await ChangeFiltersAsync(repositoryId, statuses, writeUrl: false);
+    }
+
+    // Only an interactive render gets here, never prerendering, so the timer runs only while the page is connected. It
+    // runs whether or not the first read succeeded (decisions 14 and 19).
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _timer = new PeriodicTimer(ReReadInterval, Clock);
+            // Not awaited: it runs until the page is disposed, and catches its own failures
+            _ = ReReadEveryIntervalAsync(_timer, _stopping.Token);
+        }
+    }
+
+    private async Task ReReadEveryIntervalAsync(PeriodicTimer timer, CancellationToken stopping)
+    {
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stopping))
+            {
+                // A tick while a read is still running is skipped, not queued (decision 14): the read is started, not
+                // awaited, so the timer's next tick finds it still running rather than waiting behind it
+                if (_reading)
+                {
+                    continue;
+                }
+
+                _reading = true;
+                _ = InvokeAsync(() => ReReadAsync(stopping));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed
+        }
+    }
+
+    // The current page, with the current filters, and the repository list (decision 14). The read is over before the page
+    // draws what it found, so a tick due once the new rows are on screen is never skipped for a read already done.
+    private async Task ReReadAsync(CancellationToken stopping)
+    {
+        await ReadAsync(stopping);
+
+        if (!stopping.IsCancellationRequested)
+        {
+            StateHasChanged();
+        }
+    }
+
+    // A repository chosen in the select: "All repositories" or any value that is not a number is no repository
+    private Task SelectRepositoryAsync(string? value)
+    {
+        return ChangeFiltersAsync(ParseRepositoryId(value), _statuses, writeUrl: true);
+    }
+
+    // A chip pressed or pressed again. A repository from the URL that the list does not have goes, so the URL written
+    // holds only filters the page used.
+    private Task ToggleStatusAsync(ScanRunStatus status)
+    {
+        IReadOnlyList<ScanRunStatus> statuses = AllStatuses
+            .Where(candidate => candidate == status ? !_statuses.Contains(candidate) : _statuses.Contains(candidate))
+            .ToList();
+        return ChangeFiltersAsync(KnownRepositoryId(_repositories), statuses, writeUrl: true);
+    }
+
+    // A filter changed, on the page or by the URL: back to the first page, since the old page number means nothing for
+    // other runs, and read at once (decision 11)
+    private async Task ChangeFiltersAsync(int? repositoryId, IReadOnlyList<ScanRunStatus> statuses, bool writeUrl)
+    {
+        _repositoryId = repositoryId;
+        _statuses = statuses;
+        await _pagination.SetCurrentPageIndexAsync(0);
+
+        if (writeUrl)
+        {
+            // After the filters are set, so the URL coming back finds them equal (Issue 4 plan, Review Focus 2). In place of
+            // the last history entry, so Back leaves the page rather than undoing filters one by one (decision 11).
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(QueryFor(repositoryId, statuses)), replace: true);
+        }
+
+        await ReadAsync(_stopping.Token);
+    }
+
+    // The paginator has already moved its state to the page chosen, which the read takes the page number from
+    private Task ShowPageAsync(int pageIndex)
+    {
+        return ReadAsync(_stopping.Token);
+    }
+
+    // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
+    // (decision 19)
+    private async Task ReadAsync(CancellationToken cancellationToken)
+    {
+        int read = ++_readsStarted;
+        _reading = true;
+        try
+        {
+            IReadOnlyList<RepositoryOption> repositories = await Queries.ListRepositoriesAsync(cancellationToken);
+            ScanRunFilter filter = FilterFor(repositories);
+            ScanRunPage page = await Queries.ListAsync(filter, _pagination.CurrentPageIndex * PageSize, PageSize, cancellationToken);
+
+            // Overtaken by a newer read, for a filter or a page chosen since: these are the rows of one no longer chosen
+            // (Issue 4 plan, Review Focus 3)
+            if (read != _readsStarted)
+            {
+                return;
+            }
+
+            if (_readFailed)
+            {
+                Logger.LogInformation("The Scan activity page can read the scan database again");
+            }
+
+            _readFailed = false;
+            await SetPageAsync(page, repositories, filter);
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // The page was closed while it read: nothing to show and nothing wrong. Any exception, not only a cancellation,
+            // since Microsoft.Data.SqlClient can report a command cancelled this way as a SqlException.
+        }
+        catch (Exception) when (read != _readsStarted)
+        {
+            // A read already overtaken failed: the newer read says whether the database can be read
+        }
+        catch (Exception exception)
+        {
+            if (!_readFailed)
+            {
+                Logger.LogError(exception, "Could not read the scan database for the Scan activity page");
+            }
+
+            _readFailed = true;
+        }
+        finally
+        {
+            // Only the newest read ends the reading: an older one ending says nothing of the newer one still running
+            if (read == _readsStarted)
+            {
+                _reading = false;
+            }
+        }
+    }
+
+    // Every place the rows change goes through here, the read and the state restored from prerendering, so the twins
+    // always match the repository list and the paginator always knows how many runs match
+    private async Task SetPageAsync(ScanRunPage page, IReadOnlyList<RepositoryOption> repositories, ScanRunFilter filter)
+    {
+        _page = page;
+        _repositories = repositories;
+        _twins = RepositoryLabel.Twins(repositories.Select(repository => (repository.Id, repository.Name, repository.ProjectName)));
+        _filtered = filter.RepositoryId is not null || filter.Statuses.Count > 0;
+        await _pagination.SetTotalItemCountAsync(page.MatchingCount);
+    }
+
+    // The filter a read sends: the page's repository only when the repository list has it, so a repository Id that is not
+    // known is ignored and every run read (decision 11)
+    private ScanRunFilter FilterFor(IReadOnlyList<RepositoryOption> repositories)
+    {
+        return new ScanRunFilter(KnownRepositoryId(repositories), _statuses);
+    }
+
+    private int? KnownRepositoryId(IReadOnlyList<RepositoryOption>? repositories)
+    {
+        return _repositoryId is int id && repositories is not null && repositories.Any(repository => repository.Id == id) ? id : null;
+    }
+
+    private int? QueryRepositoryId()
+    {
+        return ParseRepositoryId(Repo);
+    }
+
+    // A Repositories.Id: digits only, so a sign, a space or a word is no repository
+    private static int? ParseRepositoryId(string? value)
+    {
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int id) ? id : null;
+    }
+
+    // The URL's statuses, by name ignoring case, never by number: Enum.TryParse would read "1" as Completed. A name that is
+    // not a status is ignored, and the rest come in the enum's order, each once (Issue 4 plan, Review Focus 1).
+    private IReadOnlyList<ScanRunStatus> QueryStatuses()
+    {
+        string[] names = Status ?? Array.Empty<string>();
+        return AllStatuses
+            .Where(status => names.Contains(status.ToString(), StringComparer.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    // /scans?repo={Repositories.Id}&status={name}&status={name}, the statuses in the enum's order; a filter not set leaves
+    // its key out (decision 11)
+    private static Dictionary<string, object?> QueryFor(int? repositoryId, IReadOnlyList<ScanRunStatus> statuses)
+    {
+        return new Dictionary<string, object?>
+        {
+            ["repo"] = repositoryId,
+            ["status"] = statuses.Count == 0 ? null : statuses.Select(status => status.ToString()).ToArray()
+        };
+    }
+
+    // Beside the filters: "14 scan runs", or "3 of 14 scan runs" while filtered, the noun following the total; while the
+    // first read runs, says so; nothing when it failed, since there is nothing to count. With no runs at all it is the
+    // empty state's "0 scan runs" whatever the filter, so a filtered link opened on an empty database never reads "0 of 0
+    // scan runs" beside "No scans yet" (decisions 12 and 17)
+    private string? CountText()
+    {
+        if (_page is null)
+        {
+            return _readFailed ? null : "Reading the scan database";
+        }
+
+        string noun = _page.TotalCount == 1 ? "scan run" : "scan runs";
+        return _filtered && _page.TotalCount > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{_page.MatchingCount} of {_page.TotalCount} {noun}")
+            : string.Create(CultureInfo.InvariantCulture, $"{_page.TotalCount} {noun}");
+    }
+
+    // A placeholder row of the loading grid, which draws a skeleton in each cell (decision 16)
+    private static bool IsSkeleton(ScanRunRow row)
+    {
+        return row.Id < 0;
+    }
+
+    private static string OptionValue(int repositoryId)
+    {
+        return repositoryId.ToString(CultureInfo.InvariantCulture);
+    }
+
+    // "{name} · {project line}", the project line as the Repository cell has it (decision 10)
+    private string OptionLabel(RepositoryOption option)
+    {
+        return $"{option.Name} · {RepositoryLabel.ProjectLine(option.ProjectName, option.AzureDevOpsId, _twins.Contains(option.Id))}";
+    }
+
+    // The project under the name, and the start of the Azure DevOps ID when another repository has the same name and
+    // project (decision 4)
+    private string ProjectLine(ScanRunRow row)
+    {
+        return RepositoryLabel.ProjectLine(row.ProjectName, row.AzureDevOpsId, _twins.Contains(row.RepositoryId));
+    }
+
+    // A tooltip's anchor: unique per row and cell
+    private static string AnchorId(ScanRunRow row, string cell)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"scan-run-{row.Id}-{cell}");
+    }
+
+    // A chip's dot class, the names ScanStatusBadge gives its badges, coloured in ScanActivity.razor.css from the same
+    // tokens (decision 10)
+    private static string StatusClass(ScanRunStatus status)
+    {
+        return status switch
+        {
+            ScanRunStatus.Running => "status-running",
+            ScanRunStatus.Completed => "status-completed",
+            ScanRunStatus.PartiallyCompleted => "status-partially-completed",
+            _ => "status-failed"
+        };
+    }
+
+    private Task PersistAsync()
+    {
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_page, _repositories, _readFailed));
+        return Task.CompletedTask;
+    }
+
+    // The timer stops with the page, and a read still running is cancelled and shows nothing (decision 14)
+    public void Dispose()
+    {
+        _stopping.Cancel();
+        _timer?.Dispose();
+        _persisting.Dispose();
+        _stopping.Dispose();
+    }
+}
