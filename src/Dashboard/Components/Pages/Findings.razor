@@ -14,7 +14,6 @@
 @inject PersistentComponentState ApplicationState
 @inject NavigationManager Navigation
 @inject FindingsListAddress ListAddress
-@inject IDialogService Dialogs
 @inject INotificationService Notifications
 
 @* Findings.dc.html: every finding the scanner has recorded, worst first, with its type, repository, location, when it was first
@@ -216,10 +215,10 @@ else if (_page is not null || !_live.Failed)
                     <FluentTooltip Anchor="@AnchorId(context, "repository")" UseTooltipService="false">Azure DevOps ID @context.AzureDevOpsId</FluentTooltip>
                 }
             </TemplateColumn>
-            <TemplateColumn Title="Location" Width="120px">
+            <TemplateColumn Title="Location" Width="92px">
                 @if (IsSkeleton(context))
                 {
-                    <FluentSkeleton Shimmer="true" Width="88px" Height="12px" />
+                    <FluentSkeleton Shimmer="true" Width="64px" Height="12px" />
                 }
                 else
                 {
@@ -253,7 +252,7 @@ else if (_page is not null || !_live.Failed)
                     <FluentTooltip Anchor="@AnchorId(context, "last")" UseTooltipService="false">@RelativeTime.Tooltip(context.LastSeenUtc)</FluentTooltip>
                 }
             </TemplateColumn>
-            <TemplateColumn Title="Status" Width="176px">
+            <TemplateColumn Title="Status" Width="204px">
                 @if (IsSkeleton(context))
                 {
                     <FluentSkeleton Shimmer="true" Width="64px" Height="14px" />
@@ -276,10 +275,14 @@ else if (_page is not null || !_live.Failed)
                     else if (context.State == FindingState.Open)
                     {
                         @* Outline, not accent: one primary action per view. On every Open row, an expired false positive among
-                           them, since it can be marked again (decision 9). Its click stops there: the row it is in opens the
-                           finding's page, which opening the dialog must not also do (decision 22). Reopen on the other rows
-                           arrives with its own task, since no button does nothing. *@
-                        <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" StopPropagation="true" OnClick="@(() => MarkFalsePositiveAsync(context))">Mark false positive</FluentButton>
+                           them, since it can be marked again (decision 9). Its click and its Enter stop there: the row it is in
+                           opens the finding's page, which opening the dialog must not also do (decision 22). Fluent's row takes
+                           Enter as a click on the row, and the button's StopPropagation stops only the click, so the key is
+                           stopped by the span around it, whose empty handler carries the stopPropagation, the pairing Blazor
+                           documents. Reopen on the other rows arrives with its own task, since no button does nothing. *@
+                        <span @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
+                            <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" StopPropagation="true" OnClick="@(() => MarkFalsePositiveAsync(context))">Mark false positive</FluentButton>
+                        </span>
                     }
                 </ChildContent>
             </TemplateColumn>
@@ -294,6 +297,10 @@ else if (_page is not null || !_live.Failed)
         </div>
     }
 }
+
+@* The Mark false positive dialog the rows' buttons open, drawn whatever the page shows so it is there to open, and closed until
+   then (decision 39) *@
+<MarkFalsePositiveDialog @ref="_markDialog" />
 
 @code {
     // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
@@ -388,6 +395,9 @@ else if (_page is not null || !_live.Failed)
     // How many Mark false positive saves found their finding changed since the last one that was saved: above zero shows the
     // Changed bar, and numbers it (decisions 41 and 44)
     private int _changedBars;
+
+    // The page's one Mark false positive dialog, which each Open row's button opens for its own finding (decision 39)
+    private MarkFalsePositiveDialog _markDialog = null!;
 
     // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
     // closes. Its reads are numbered, so the rows of a filter no longer chosen never replace the newer filter's (Issue 4a
@@ -769,7 +779,7 @@ else if (_page is not null || !_live.Failed)
     private async Task MarkFalsePositiveAsync(FindingRow row)
     {
         FindingName name = NameOf(row);
-        TriageOutcome? outcome = await MarkFalsePositiveDialog.ShowAsync(Dialogs, row.Id, $"{name} · {row.RepositoryName} · {ProjectLine(row)}");
+        TriageOutcome? outcome = await _markDialog.ShowAsync(row.Id, $"{name} · {row.RepositoryName} · {ProjectLine(row)}");
 
         // Cancelled, which saved nothing; or the page closed while the dialog was open, and has nothing to show it on
         if (outcome is null || _live.Stopping.IsCancellationRequested)

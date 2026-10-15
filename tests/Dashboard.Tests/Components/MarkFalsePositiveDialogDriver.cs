@@ -3,81 +3,114 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
+using Dashboard.Components.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.FluentUI.AspNetCore.Components;
 
 namespace Dashboard.Tests.Components
 {
-    // Works the Mark false positive dialog in Fluent's dialog provider as a person does, for the dialog's own tests and for
-    // the pages that open it (Issue 5 design, decision 39)
+    // Works the Mark false positive dialog as a person does, in whatever hosts it: the dialog itself in its own tests, or the
+    // page that opens it (Issue 5 design, decision 39). The dialog element stays in the page when closed, so whether it is
+    // open is the dialog's own word for it.
     internal static class MarkFalsePositiveDialogDriver
     {
-        // Whether the provider shows a dialog
-        public static bool IsOpen(IRenderedComponent<FluentDialogProvider> provider)
+        // Fluent's call that hides a dialog, made by Cancel, Close and a save; Escape is the browser's own
+        public const string HideCall = "Microsoft.FluentUI.Blazor.Components.Dialog.Hide";
+
+        public const string ShowCall = "Microsoft.FluentUI.Blazor.Components.Dialog.Show";
+
+        // Whether the dialog is open: from its opening until it answers
+        public static bool IsOpen<THost>(IRenderedComponent<THost> host)
+            where THost : class, IComponent
         {
-            return provider.FindAll("fluent-dialog").Count == 1;
+            return Dialog(host).IsOpen;
         }
 
         // Types into the reason as the browser reports it: Fluent's immediate input raises its own event with the text
-        public static void Type(IRenderedComponent<FluentDialogProvider> provider, string text)
+        public static void Type<THost>(IRenderedComponent<THost> host, string text)
+            where THost : class, IComponent
         {
-            provider.Find("fluent-textarea").TriggerEvent("ontextimmediate", new ChangeEventArgs { Value = text });
+            host.Find("fluent-dialog.mark-false-positive fluent-textarea").TriggerEvent("ontextimmediate", new ChangeEventArgs { Value = text });
         }
 
         // Types a reason and presses Confirm
-        public static void ConfirmWith(IRenderedComponent<FluentDialogProvider> provider, string reason)
+        public static void ConfirmWith<THost>(IRenderedComponent<THost> host, string reason)
+            where THost : class, IComponent
         {
-            Type(provider, reason);
-            Confirm(provider).Click();
+            Type(host, reason);
+            Confirm(host).Click();
         }
 
         // The subtitle under the title: the finding's name, its repository and the project line
-        public static string Subtitle(IRenderedComponent<FluentDialogProvider> provider)
+        public static string Subtitle<THost>(IRenderedComponent<THost> host)
+            where THost : class, IComponent
         {
-            return TextOf(provider.Find("[slot='title'] .subtitle"));
+            return TextOf(host.Find("fluent-dialog.mark-false-positive [slot='title'] .subtitle"));
         }
 
         // Closes the dialog without saving, the way the person chose: Cancel, the Close button, or Escape
-        public static void Dismiss(IRenderedComponent<FluentDialogProvider> provider, string how)
+        public static void Dismiss<THost>(IRenderedComponent<THost> host, string how)
+            where THost : class, IComponent
         {
             switch (how)
             {
                 case "Cancel":
-                    FooterButtons(provider).Single(button => TextOf(button) == "Cancel").Click();
+                    FooterButtons(host).Single(button => TextOf(button) == "Cancel").Click();
                     break;
                 case "Close":
-                    CloseButton(provider).Click();
+                    CloseButton(host).Click();
                     break;
                 default:
-                    // The browser closes a dialog element on Escape and tells the page with its two toggle events: Fluent
-                    // answers the caller as cancelled on the first, and takes the dialog away on the second
-                    IElement dialog = provider.Find("fluent-dialog");
-                    string id = dialog.Id!;
-                    dialog.TriggerEvent("ondialogbeforetoggle", new DialogToggleEventArgs { Id = id, Type = "beforetoggle", OldState = "open", NewState = "closed" });
-                    provider.Find("fluent-dialog").TriggerEvent("ondialogtoggle", new DialogToggleEventArgs { Id = id, Type = "toggle", OldState = "open", NewState = "closed" });
+                    // The browser closes a dialog element on Escape and tells the page with its two toggle events, which carry
+                    // the dialog element's id
+                    Toggle(host, DialogElement(host).Id!);
                     break;
             }
         }
 
-        public static IElement CloseButton(IRenderedComponent<FluentDialogProvider> provider)
+        // The two toggle events the browser sends when an element with this id closes: the dialog, or a popover inside it
+        public static void Toggle<THost>(IRenderedComponent<THost> host, string id)
+            where THost : class, IComponent
         {
-            return provider.Find("[slot='title-action'] fluent-button");
+            DialogElement(host).TriggerEvent("ondialogbeforetoggle", new DialogToggleEventArgs { Id = id, Type = "beforetoggle", OldState = "open", NewState = "closed" });
+            DialogElement(host).TriggerEvent("ondialogtoggle", new DialogToggleEventArgs { Id = id, Type = "toggle", OldState = "open", NewState = "closed" });
         }
 
-        public static IReadOnlyList<IElement> FooterButtons(IRenderedComponent<FluentDialogProvider> provider)
+        public static IElement DialogElement<THost>(IRenderedComponent<THost> host)
+            where THost : class, IComponent
         {
-            return provider.FindAll("[slot='action'] fluent-button").ToList();
+            return host.Find("fluent-dialog.mark-false-positive");
         }
 
-        public static IElement Confirm(IRenderedComponent<FluentDialogProvider> provider)
+        public static IElement CloseButton<THost>(IRenderedComponent<THost> host)
+            where THost : class, IComponent
         {
-            return FooterButtons(provider).Single(button => TextOf(button) == "Confirm");
+            return host.Find("fluent-dialog.mark-false-positive [slot='title-action'] fluent-button");
+        }
+
+        public static IReadOnlyList<IElement> FooterButtons<THost>(IRenderedComponent<THost> host)
+            where THost : class, IComponent
+        {
+            return host.FindAll("fluent-dialog.mark-false-positive [slot='action'] fluent-button").ToList();
+        }
+
+        public static IElement Confirm<THost>(IRenderedComponent<THost> host)
+            where THost : class, IComponent
+        {
+            return FooterButtons(host).Single(button => TextOf(button) == "Confirm");
         }
 
         // Text as a person reads it: entities decoded, runs of spaces and line breaks as one space
         public static string TextOf(IElement element)
         {
             return Regex.Replace(element.TextContent, @"\s+", " ").Trim();
+        }
+
+        // The dialog component: the host itself in the dialog's own tests, else the one the page draws
+        private static MarkFalsePositiveDialog Dialog<THost>(IRenderedComponent<THost> host)
+            where THost : class, IComponent
+        {
+            return host.Instance is MarkFalsePositiveDialog dialog ? dialog : host.FindComponent<MarkFalsePositiveDialog>().Instance;
         }
     }
 }

@@ -12,7 +12,6 @@
 @inject ILogger<FindingDetailPage> Logger
 @inject PersistentComponentState ApplicationState
 @inject FindingsListAddress ListAddress
-@inject IDialogService Dialogs
 @inject INotificationService Notifications
 
 @* FindingDetail.dc.html, FindingDetailSuppressed.dc.html, FindingDetailLoading.dc.html and FindingDetailNotFound.dc.html: one
@@ -256,6 +255,10 @@
     }
 </div>
 
+@* The Mark false positive dialog the header's button opens, drawn whatever the page shows so it is there to open, and closed until
+   then (decision 39) *@
+<MarkFalsePositiveDialog @ref="_markDialog" />
+
 @code {
     // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
     // render reads and persists what it found under this key, and the second takes it, so a page view starts with one
@@ -293,6 +296,9 @@
 
     // The last Mark false positive found the finding changed, so nothing was saved: the Changed bar (decision 41)
     private bool _changed;
+
+    // The page's Mark false positive dialog, which the header's button opens (decision 39)
+    private MarkFalsePositiveDialog _markDialog = null!;
 
     // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
     // closes. Its reads are numbered, so the answer for a finding no longer shown never replaces the newer one's (Issue 4a
@@ -395,7 +401,7 @@
     private async Task MarkFalsePositiveAsync(FindingDetail finding)
     {
         FindingName name = NameOf(finding);
-        TriageOutcome? outcome = await MarkFalsePositiveDialog.ShowAsync(Dialogs, finding.Id, $"{name} · {finding.RepositoryName} · {ProjectLine(finding)}");
+        TriageOutcome? outcome = await _markDialog.ShowAsync(finding.Id, $"{name} · {finding.RepositoryName} · {ProjectLine(finding)}");
 
         // Cancelled, which saved nothing; the page closed while the dialog was open; or Back or Forward took it to another
         // finding meanwhile: in each, there is nothing of this save to show here

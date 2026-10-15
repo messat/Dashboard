@@ -7,56 +7,84 @@
 @inject TimeProvider Clock
 
 @* MarkFalsePositive.dc.html: the title, the finding named in the subtitle, a required reason, a date that starts two weeks ahead
-   and can be cleared for "indefinitely", and Cancel and Confirm. Shown through Fluent's dialog service by ShowAsync, which
-   both pages call, 480 px wide, with Fluent's Close button and Escape. It saves through IFindingTriage itself, so a save that
-   fails keeps it open with the reason typed (Issue 5 design, decisions 39 to 41). *@
-<FluentDialogBody>
-    <TitleTemplate>
-        <div class="title">
-            <h2>Mark false positive</h2>
-            <p class="subtitle">@Subtitle</p>
-        </div>
-    </TitleTemplate>
-    <ChildContent>
-        <div class="fields">
-            @* Above the fields, so it is the first thing read after a failed Confirm. Not dismissed: it goes with the next
-               Confirm (decision 41). *@
-            @if (_failed)
-            {
-                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
-                    <strong>Can't save the change right now.</strong> The error is in the log.
-                </FluentMessageBar>
-            }
+   and can be cleared for "indefinitely", and Cancel and Confirm, 480 px wide, with a Close button and Escape. Each page hosts
+   one and opens it with ShowAsync. It saves through IFindingTriage itself, so a save that fails keeps it open with the reason
+   typed (Issue 5 design, decisions 39 to 41).
 
-            @* Told of each change as it is typed, after Fluent's own short wait, so Confirm follows the reason rather than waiting
-               for the field to lose focus. At most 1000 characters, the column's length (decision 39). Fluent's field shows a
-               message only when its condition holds, so the helper is told to show always. *@
-            <FluentTextArea Class="reason" Label="Reason" Required="true" Placeholder="Why is this not a real finding?" MaxLength="@FindingTriage.ReasonMaxLength"
-                            Message="Required. Saved as the reason and shown in the finding's history." MessageCondition="@FluentFieldCondition.Always"
-                            Immediate="true" Disabled="@_saving" Value="@_reason" ValueChanged="@((string? text) => _reason = text)" />
+   A dialog of the page's own, not one Fluent's dialog service shows: the service's dialog takes no attributes of the caller's,
+   so it could not be given a name, and role alertdialog must have one. This one is named by its aria-label, which Fluent's
+   dialog element passes to the dialog inside it. Fluent tells only a service's dialog when the browser closes it, by
+   Escape, so the page's own handler of the dialog's toggle event, given after Fluent's and so in place of it, hears that. *@
+<FluentDialog @ref="_dialog" Class="mark-false-positive" Style="width: 480px; max-width: calc(100vw - 48px)" aria-label="Mark false positive"
+              ondialogtoggle="@(EventCallback.Factory.Create<DialogToggleEventArgs>(this, OnToggled))">
+    @if (_shown is ShownFinding shown)
+    {
+        @* Keyed by the times the dialog has opened, so each opening starts afresh, the date picker's month among it, while the
+           last finding's content stays for the closing animation *@
+        <FluentDialogBody @key="@_opens">
+            <TitleTemplate>
+                <div class="title">
+                    <h2>Mark false positive</h2>
+                    <p class="subtitle">@shown.Subtitle</p>
+                </div>
+            </TitleTemplate>
+            <TitleActionTemplate>
+                @* The mockup's X, 16 px in a 32 px button. Its title is its name for screen readers, as it holds only the icon. *@
+                <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Title="Close" IconStart="@(new Icons.Regular.Size16.Dismiss())" OnClick="@CancelAsync" />
+            </TitleActionTemplate>
+            <ChildContent>
+                <div class="fields">
+                    @* Above the fields, so it is the first thing read after a failed Confirm. Not dismissed: it goes with the next
+                       Confirm (decision 41). *@
+                    @if (_failed)
+                    {
+                        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                            <strong>Can't save the change right now.</strong> The error is in the log.
+                        </FluentMessageBar>
+                    }
 
-            @* The earliest day is tomorrow, in the calendar and, through ChooseDay, in the box too (decision 39). The label's
-               "(optional)" is muted, as the mockup draws it. *@
-            <FluentDatePicker TValue="DateTime?" Placeholder="Indefinitely" MinDate="@_tomorrow"
-                              Message="Blank means indefinitely. With a date, the finding reopens on the first scan after it if it is still there."
-                              MessageCondition="@FluentFieldCondition.Always" Disabled="@_saving" Value="@_until" ValueChanged="@((DateTime? day) => ChooseDay(day))">
-                <LabelTemplate>Suppress until <span class="optional">(optional)</span></LabelTemplate>
-            </FluentDatePicker>
-        </div>
-    </ChildContent>
-    <ActionTemplate>
-        @* Side by side on the right, as the mockup draws them: Fluent stacks a dialog's actions while it is under 480 px wide, and
-           a 480 px dialog is under that inside its padding, so the two buttons sit in a row of their own *@
-        <div class="footer">
-            <FluentButton Appearance="ButtonAppearance.Outline" OnClick="@CancelAsync">Cancel</FluentButton>
-            <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(!CanConfirm)" OnClick="@ConfirmAsync">Confirm</FluentButton>
-        </div>
-    </ActionTemplate>
-</FluentDialogBody>
+                    @* Told of each change as it is typed, after Fluent's own short wait, so Confirm follows the reason rather than
+                       waiting for the field to lose focus. At most 1000 characters, the column's length (decision 39). Fluent's
+                       field shows a message only when its condition holds, so the helper is told to show always. *@
+                    <FluentTextArea Class="reason" Label="Reason" Required="true" Placeholder="Why is this not a real finding?" MaxLength="@FindingTriage.ReasonMaxLength"
+                                    Message="Required. Saved as the reason and shown in the finding's history." MessageCondition="@FluentFieldCondition.Always"
+                                    Immediate="true" Disabled="@_saving" Value="@_reason" ValueChanged="@((string? text) => _reason = text)" />
+
+                    @* The earliest day is tomorrow, in the calendar and, through ChooseDay, in the box too (decision 39). The label's
+                       "(optional)" is muted, as the mockup draws it. *@
+                    <FluentDatePicker TValue="DateTime?" Placeholder="Indefinitely" MinDate="@_tomorrow"
+                                      Message="Blank means indefinitely. With a date, the finding reopens on the first scan after it if it is still there."
+                                      MessageCondition="@FluentFieldCondition.Always" Disabled="@_saving" Value="@_until" ValueChanged="@((DateTime? day) => ChooseDay(day))">
+                        <LabelTemplate>Suppress until <span class="optional">(optional)</span></LabelTemplate>
+                    </FluentDatePicker>
+                </div>
+            </ChildContent>
+            <ActionTemplate>
+                @* Side by side on the right, as the mockup draws them: Fluent stacks a dialog's actions while it is under 480 px
+                   wide, and a 480 px dialog is under that inside its padding, so the two buttons sit in a row of their own *@
+                <div class="footer">
+                    <FluentButton Appearance="ButtonAppearance.Outline" OnClick="@CancelAsync">Cancel</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(!CanConfirm)" OnClick="@ConfirmAsync">Confirm</FluentButton>
+                </div>
+            </ActionTemplate>
+        </FluentDialogBody>
+    }
+</FluentDialog>
 
 @code {
     // How far ahead the date starts: RepoScanner ADR-019's "SuppressedUntilUtc defaulting to 14 days ahead" (decision 39)
     internal const int DefaultDays = 14;
+
+    // What the browser's toggle event says of a dialog it has closed
+    private const string ClosedState = "closed";
+
+    // The finding the dialog is open for, or was last open for: "{name} · {repository} · {project line}", as the page that
+    // opens it names the finding and its repository (decision 39)
+    private sealed record ShownFinding(int FindingId, string Subtitle);
+
+    private FluentDialog _dialog = null!;
+    private ShownFinding? _shown;
+    private int _opens;
 
     private string? _reason;
 
@@ -69,20 +97,21 @@
     private bool _saving;
     private bool _failed;
 
-    // Cancelled when the dialog closes, by Cancel, Close or Escape, so a save still running when the person closes it is
-    // cancelled and rolled back rather than saved behind their back (decisions 41 and 46)
-    private readonly CancellationTokenSource _closing = new CancellationTokenSource();
+    // The answer the page waits for while the dialog is open: Saved, Changed, or null for cancelled
+    private TaskCompletionSource<TriageOutcome?>? _answer;
 
-    // The dialog Fluent's service shows this in, which closes it with a result or cancels it
-    [CascadingParameter]
-    public IDialogInstance Dialog { get; set; } = null!;
+    // Cancelled when the dialog closes without saving, by Cancel, Close or Escape, or with the page, so a save still running then
+    // is cancelled and rolled back rather than saved behind the person's back (decisions 41 and 46). One for each opening.
+    private CancellationTokenSource _closing = new CancellationTokenSource();
 
-    [Parameter]
-    public int FindingId { get; set; }
-
-    // "{name} · {repository} · {project line}", as the page that opens it names the finding and its repository (decision 39)
-    [Parameter]
-    public string Subtitle { get; set; } = string.Empty;
+    // Open from ShowAsync until it answers, for the pages' tests
+    internal bool IsOpen
+    {
+        get
+        {
+            return _answer is not null;
+        }
+    }
 
     // Confirm needs a character that is not a space, and no more than the column holds once trimmed, which the text area's
     // own limit keeps to but a paste through a script can get round (decision 39; Issue 5 plan, Review Focus 3). Not while a
@@ -96,30 +125,31 @@
         }
     }
 
-    // Shows the dialog for a finding and waits for it: Saved or Changed once it has saved, or null when it was cancelled by
-    // Cancel, Close or Escape. A failed save never comes back here: the dialog stays open with its bar (decision 41).
-    public static async Task<TriageOutcome?> ShowAsync(IDialogService dialogs, int findingId, string subtitle)
+    // Opens the dialog for a finding, afresh, and waits for it: Saved or Changed once it has saved, or null when it was cancelled
+    // by Cancel, Close or Escape. A failed save never answers: the dialog stays open with its bar (decision 41). Today is read
+    // from the injected clock at each opening, in UTC: the date starts 14 days on and can be no earlier than tomorrow.
+    public async Task<TriageOutcome?> ShowAsync(int findingId, string subtitle)
     {
-        DialogResult result = await dialogs.ShowDialogAsync<MarkFalsePositiveDialog>(options =>
-        {
-            options.Width = "480px";
-            // Fluent's Close button, the mockup's X, closes it as cancelled. Its title is its name for screen readers, as the
-            // button holds only the icon.
-            options.Header.CloseAction.Visible = true;
-            options.Header.CloseAction.Title = "Close";
-            options.Parameters.Add(nameof(FindingId), findingId);
-            options.Parameters.Add(nameof(Subtitle), subtitle);
-        });
+        // The pages open one at a time, the dialog being modal; one still open would answer its page as cancelled
+        Answer(null);
 
-        return result.Cancelled ? null : result.GetValue<TriageOutcome>();
-    }
-
-    // Today from the injected clock, in UTC: the date starts 14 days on and can be no earlier than tomorrow (decision 39)
-    protected override void OnInitialized()
-    {
         DateTime today = Clock.GetUtcNow().UtcDateTime.Date;
         _tomorrow = today.AddDays(1);
         _until = today.AddDays(DefaultDays);
+        _reason = null;
+        _saving = false;
+        _failed = false;
+        _closing = new CancellationTokenSource();
+
+        TaskCompletionSource<TriageOutcome?> answer = new TaskCompletionSource<TriageOutcome?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _answer = answer;
+        _shown = new ShownFinding(findingId, subtitle);
+        _opens++;
+
+        // Drawn before it is shown, so it opens on this finding's content
+        StateHasChanged();
+        await _dialog.ShowAsync();
+        return await answer.Task;
     }
 
     // Fluent's picker keeps its earliest day to the calendar and takes a day typed into its box as it is, so a day before
@@ -136,9 +166,21 @@
         _until = day?.Date;
     }
 
-    private Task CancelAsync()
+    // Cancel and Close: nothing is saved, and a save still running is cancelled (decision 41)
+    private async Task CancelAsync()
     {
-        return Dialog.CancelAsync();
+        Answer(null);
+        await _dialog.HideAsync();
+    }
+
+    // The browser closed the dialog, after Escape or after a hide. Only the dialog's own toggle counts: the date picker's
+    // calendar is a popover, whose toggle reaches this handler too.
+    private void OnToggled(DialogToggleEventArgs args)
+    {
+        if (string.Equals(args.Id, _dialog.Id, StringComparison.Ordinal) && string.Equals(args.NewState, ClosedState, StringComparison.Ordinal))
+        {
+            Answer(null);
+        }
     }
 
     // Saves, and closes with Saved or Changed for the page to show; a failure keeps the dialog open with its bar and the reason
@@ -146,22 +188,25 @@
     private async Task ConfirmAsync()
     {
         // Disabled without a reason and while a save runs; a click that slips in before the render saves nothing
-        if (!CanConfirm)
+        if (!CanConfirm || _shown is not ShownFinding shown)
         {
             return;
         }
 
+        // This opening's, so an answer that comes after the dialog closed and opened again is not taken for the new one's
+        TaskCompletionSource<TriageOutcome?>? answer = _answer;
+        CancellationTokenSource closing = _closing;
         _saving = true;
         _failed = false;
 
         TriageOutcome outcome;
         try
         {
-            outcome = await Triage.MarkFalsePositiveAsync(FindingId, _reason!, UntilUtc(), _closing.Token);
+            outcome = await Triage.MarkFalsePositiveAsync(shown.FindingId, _reason!, UntilUtc(), closing.Token);
         }
-        catch (OperationCanceledException) when (_closing.IsCancellationRequested)
+        catch (OperationCanceledException) when (closing.IsCancellationRequested)
         {
-            // Closed while it saved: the save was cancelled, and there is no dialog to show anything in
+            // Closed while it saved: the save was cancelled, and the page has its answer
             return;
         }
         finally
@@ -169,8 +214,8 @@
             _saving = false;
         }
 
-        // A save that ended just as the dialog was closed has no dialog to close
-        if (_closing.IsCancellationRequested)
+        // A save that ended just as the dialog was closed has no dialog to answer from
+        if (closing.IsCancellationRequested || !ReferenceEquals(answer, _answer))
         {
             return;
         }
@@ -181,7 +226,26 @@
             return;
         }
 
-        await Dialog.CloseAsync(outcome);
+        Answer(outcome);
+        await _dialog.HideAsync();
+    }
+
+    // Answers the page, once for each opening. Cancelled cancels a save still running.
+    private void Answer(TriageOutcome? outcome)
+    {
+        TaskCompletionSource<TriageOutcome?>? answer = _answer;
+        if (answer is null)
+        {
+            return;
+        }
+
+        _answer = null;
+        if (outcome is null)
+        {
+            _closing.Cancel();
+        }
+
+        answer.TrySetResult(outcome);
     }
 
     // The chosen day at 00:00 UTC, when the scanner's rule 6 counts it as begun, or null for no end date (decision 40)
@@ -190,10 +254,10 @@
         return _until is DateTime day ? DateTime.SpecifyKind(day.Date, DateTimeKind.Utc) : null;
     }
 
-    // Closed, by any way: a save still running is cancelled
+    // The page closed: a dialog still open answers it as cancelled, and a save still running is cancelled
     public void Dispose()
     {
-        _closing.Cancel();
+        Answer(null);
         _closing.Dispose();
     }
 }

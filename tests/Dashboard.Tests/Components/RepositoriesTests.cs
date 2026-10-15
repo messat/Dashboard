@@ -835,6 +835,31 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Enter on the focused Scan now: the browser presses the button, and Fluent's row hears the same key, which it takes as a
+        // click on the row. The key stops at the button, so the scan is requested and the repository's findings are not opened
+        // (Issue 5 design, decision 48).
+        [Test]
+        public void ScanNow_Enter_SendsAndDoesNotOpenTheRow()
+        {
+            FakeScanNow scanNow = new FakeScanNow();
+            using (BunitContext context = PageContext(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries(CompletedAtFive)), scanNow, new FakeNotificationService(), out _, out _, out _))
+            {
+                IRenderedComponent<Repositories> page = WhenRead(context, 6);
+                string before = context.Services.GetRequiredService<NavigationManager>().Uri;
+
+                ButtonOf(page, 4)!.KeyDown(new KeyboardEventArgs { Key = "Enter", Code = "Enter" });
+                // The browser presses a focused button when Enter goes down on it
+                ButtonOf(page, 4)!.Click();
+                WaitForButton(page, 4, "Requested");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
+                    Assert.That(scanNow.Requests, Is.EqualTo(new[] { 4 }));
+                }
+            }
+        }
+
         // A sent request: the toast, and Requested in Last scan and on the button until the scan run appears (decisions 3
         // and 27)
         [Test]

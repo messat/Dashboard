@@ -100,21 +100,24 @@
 }
 
 /* The seven fixed columns take 876 px and the Finding column the rest, at least 248 px, which keeps the longest package name,
-   version and advisory to the two lines a 44 px row holds: Fluent's cells cut off a third. So the table holds 1124 px before
-   the box scrolls, about the mockup's 1100: at 1440 px it fits the 1128 px box, and at 1024 px the box scrolls inside itself,
-   never the page. */
+   version and advisory to the two lines a 44 px row holds: Fluent's cells cut off a third. Status holds the longest badge, a
+   date with its year, "Suppressed · until 30 Sep 2027", and Location, cut from the left with its tooltip, gives way for it.
+   So the table holds 1124 px before the box scrolls, about the mockup's 1100: at 1440 px it fits the box, 1127 or 1128 px
+   beside Fluent's scrollbar, and at 1024 px the box scrolls inside itself, never the page. */
 .grid ::deep table {
     min-width: 1124px;
 }
 
-/* Cells 12 px in from each side, as Findings.dc.html spaces them, rather than Fluent's 18 px: only so do the eight columns fit
-   the box at 1440 px. A header's title sits in two wrappers of Fluent's, 2 px and 6 px in, so its own 4 px makes up the 12. */
+/* Cells 10 px in from each side, 2 px tighter than Findings.dc.html's 12 and well inside Fluent's 18 px: only so do the eight
+   columns fit the box at 1440 px with a few pixels to spare in each, which text drawn a pixel wider at another zoom needs, as
+   Fluent's cells cut off what does not fit. A header's title sits in two wrappers of Fluent's, 2 px and 6 px in, so its own
+   2 px makes up the 10. */
 .grid ::deep td {
-    padding-inline: var(--spacingHorizontalM);
+    padding-inline: var(--spacingHorizontalMNudge);
 }
 
 .grid ::deep th [col-title] {
-    padding-inline: var(--spacingHorizontalXS);
+    padding-inline: var(--spacingHorizontalXXS);
 }
 
 /* The Actions header, named for screen readers only, as Repositories' Scan now header is (decision 15) */

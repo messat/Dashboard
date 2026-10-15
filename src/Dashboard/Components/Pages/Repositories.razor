@@ -210,16 +210,21 @@ else if (_rows is not null || !_live.Failed)
                         else
                         {
                             @* Outline, not accent: one primary action per view. Only Scan now is enabled; Sending and
-                               Running carry the 12 px ring (decision 9). Its click stops there: the row it is in opens the
-                               repository's findings, which a scan request must not also do (Issue 5 design, decision 48). *@
-                            <FluentButton Class="scan-now" Appearance="ButtonAppearance.Outline" Disabled="@(state != ScanButtonState.ScanNow)"
-                                          StopPropagation="true" OnClick="@(() => RequestScanAsync(context))">
-                                @if (state == ScanButtonState.Sending || state == ScanButtonState.Running)
-                                {
-                                    <FluentSpinner Size="SpinnerSize.Tiny" />
-                                }
-                                @ButtonLabel(state)
-                            </FluentButton>
+                               Running carry the 12 px ring (decision 9). Its click and its Enter stop there: the row it is in
+                               opens the repository's findings, which a scan request must not also do (Issue 5 design, decision
+                               48). Fluent's row takes Enter as a click on the row, and the button's StopPropagation stops only
+                               the click, so the key is stopped by the span around it, whose empty handler carries the
+                               stopPropagation, the pairing Blazor documents. *@
+                            <span @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
+                                <FluentButton Class="scan-now" Appearance="ButtonAppearance.Outline" Disabled="@(state != ScanButtonState.ScanNow)"
+                                              StopPropagation="true" OnClick="@(() => RequestScanAsync(context))">
+                                    @if (state == ScanButtonState.Sending || state == ScanButtonState.Running)
+                                    {
+                                        <FluentSpinner Size="SpinnerSize.Tiny" />
+                                    }
+                                    @ButtonLabel(state)
+                                </FluentButton>
+                            </span>
                         }
                     }
                 </ChildContent>
