@@ -439,6 +439,35 @@ namespace Dashboard.Tests
             }
         }
 
+        // The Findings page's read is one object for every circuit, since it holds nothing per call: each call makes its own
+        // context, and the clock it reads is the one registered for the whole app (Issue 5 design, decision 11)
+        [Test]
+        public void CreateBuilder_RegistersFindingQueriesOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IFindingQueries first = app.Services.GetRequiredService<IFindingQueries>();
+                IFindingQueries second = app.Services.GetRequiredService<IFindingQueries>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<FindingQueries>());
+                    Assert.That(second, Is.SameAs(first));
+                }
+            }
+        }
+
+        // The Repositories page's read takes the app's clock now, so its open count and the Findings page agree on what is
+        // open (Issue 5 design, decision 10): the container must still be able to build it
+        [Test]
+        public void CreateBuilder_ResolvesRepositoryListQueriesWithTheClock()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                Assert.That(app.Services.GetRequiredService<IRepositoryListQueries>(), Is.InstanceOf<RepositoryListQueries>());
+            }
+        }
+
         // The dashboard makes no Azure DevOps call and holds no PAT: nothing that could make an HTTP call is registered
         // (Issue 3 design, decision 30; criterion 4)
         [Test]

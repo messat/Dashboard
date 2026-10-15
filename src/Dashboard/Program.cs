@@ -180,8 +180,11 @@ namespace Dashboard
             builder.Services.AddSingleton<IRepositoryListQueries, RepositoryListQueries>();
             // The Scan activity page's read, the same way: a singleton, a short-lived context per call (Issue 4 design, decision 9)
             builder.Services.AddSingleton<IScanRunQueries, ScanRunQueries>();
+            // The Findings page's read, the same way, and it reads the clock registered below (Issue 5 design, decision 11)
+            builder.Services.AddSingleton<IFindingQueries, FindingQueries>();
 
-            // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32)
+            // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32). Also the
+            // clock a false positive's state is judged against (Issue 5 design, decision 9).
             builder.Services.AddSingleton(TimeProvider.System);
 
             // The start-up check that the database is at the migration the model was written for (decision 10)
