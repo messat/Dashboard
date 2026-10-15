@@ -191,6 +191,12 @@ namespace Dashboard
             builder.Services.AddSingleton<IScanRunQueries, ScanRunQueries>();
             // The Findings page's read, the same way, and it reads the clock registered below (Issue 5 design, decision 11)
             builder.Services.AddSingleton<IFindingQueries, FindingQueries>();
+            // The name a triage change is saved under: the Windows account the dashboard runs under, while there is no sign-in
+            // (Issue 5 design, decision 2; DASH-ADR-004)
+            builder.Services.AddSingleton<ITriageActor, LocalTriageActor>();
+            // The triage writes, the same way as the reads: a singleton, a short-lived context per call, with the clock
+            // registered below (Issue 5 design, decisions 40 and 46)
+            builder.Services.AddSingleton<IFindingTriage, FindingTriage>();
             // The address a finding's page goes back to, kept for each circuit: a circuit is a browser tab, and each tab has
             // its own list as the person last left it (Issue 5 design, decision 35)
             builder.Services.AddScoped<FindingsListAddress>();

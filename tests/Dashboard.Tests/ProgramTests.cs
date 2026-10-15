@@ -661,6 +661,30 @@ namespace Dashboard.Tests
             }
         }
 
+        // The triage writes are one object for every circuit, as the reads are: each call makes its own context. The name they
+        // save is the Windows account's, read by one LocalTriageActor (Issue 5 design, decisions 2 and 40).
+        [Test]
+        public void CreateBuilder_RegistersTheTriageServicesOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IFindingTriage first = app.Services.GetRequiredService<IFindingTriage>();
+                IFindingTriage second = app.Services.GetRequiredService<IFindingTriage>();
+                ITriageActor firstActor = app.Services.GetRequiredService<ITriageActor>();
+                ITriageActor secondActor = app.Services.GetRequiredService<ITriageActor>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<FindingTriage>());
+                    Assert.That(second, Is.SameAs(first));
+                    Assert.That(firstActor, Is.InstanceOf<LocalTriageActor>());
+                    Assert.That(secondActor, Is.SameAs(firstActor));
+                    Assert.That(app.Services.GetServices<IFindingTriage>().Count(), Is.EqualTo(1));
+                    Assert.That(app.Services.GetServices<ITriageActor>().Count(), Is.EqualTo(1));
+                }
+            }
+        }
+
         // A page view's persisted state travels back over the circuit's own connection when the circuit starts, and SignalR
         // closes a connection whose message is over its limit, 32 KB unless raised. A page of 50 findings is about 30 KB as the
         // grid reads them, once protected and encoded about 43 KB, so with the default the Findings page's circuit closed as it
@@ -869,6 +893,7 @@ namespace Dashboard.Tests
                 services.AddSingleton<IRepositoryListQueries>(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries()));
                 services.AddSingleton<IScanRunQueries>(FakeScanRunQueries.Returning(TwoRuns()));
                 services.AddSingleton<IFindingQueries>(FakeFindingQueries.Returning(TwoFindings()).WithDetail(SampleFindings.Detail(40, 4, Severity.Critical)));
+                services.AddSingleton<IFindingTriage>(new FakeFindingTriage());
             };
         }
 

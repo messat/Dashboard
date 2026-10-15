@@ -14,11 +14,13 @@
 @inject PersistentComponentState ApplicationState
 @inject NavigationManager Navigation
 @inject FindingsListAddress ListAddress
+@inject IDialogService Dialogs
+@inject INotificationService Notifications
 
 @* Findings.dc.html: every finding the scanner has recorded, worst first, with its type, repository, location, when it was first
    and last seen and its status, filtered by repository, severity, type, status and a search from the URL, 50 findings a page,
-   re-read every 10 seconds. It only reads: the button column and the finding's own page arrive with later tasks. Built as
-   Scan activity is (Issue 5 design, decisions 15 to 33). *@
+   re-read every 10 seconds, with Mark false positive on each Open row. Built as Scan activity is (Issue 5 design, decisions 15
+   to 33, 39 to 41 and 47). *@
 <PageHeader Title="Findings" Subtitle="Triage what the scanner found. Filters live in the URL, so any view here can be shared as a link.">
     <Filters>
         @* Every repository, with or without findings, each labelled as its Repository cell is, so twins are told apart (decisions
@@ -102,14 +104,29 @@
     <p class="count">@count</p>
 }
 
-@* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page (decision 33).
-   The space goes on the bar, as on Scan activity. *@
-@if (_live.Failed)
+@* The bars between the count and the grid, only when there is one to show. The space goes on each bar, as on Scan activity, so a
+   bar dismissed, which Fluent hides without telling the page, leaves no gap. *@
+@if (_live.Failed || _changedBars > 0)
 {
     <div class="bars">
-        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
-            <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
-        </FluentMessageBar>
+        @* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page
+           (decision 33) *@
+        @if (_live.Failed)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
+            </FluentMessageBar>
+        }
+
+        @* A finding changed before a Mark false positive was saved, so nothing was saved, and the page has read it again: a
+           warning, which can be dismissed on the grid (decisions 41 and 44). Keyed by the number of such saves, so one after the
+           bar was dismissed brings a new bar rather than the hidden one, as Repositories' send-failed bar is. *@
+        @if (_changedBars > 0)
+        {
+            <FluentMessageBar @key="@ChangedBarKey()" Intent="MessageBarIntent.Warning">
+                <strong>This finding changed before your change was saved, so nothing was saved.</strong> It now shows its latest state.
+            </FluentMessageBar>
+        }
     </div>
 }
 
@@ -146,12 +163,11 @@ else if (_page is not null || !_live.Failed)
        The grid is given only the page of rows read, not the paginator's state: given that, it would page the 50 rows in memory
        (decision 29). Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the two-line
        Repository cell needs about 42 px (decision 31). A click on a row opens the finding, except on the link in its Finding
-       cell, which stops the click (decision 23). The row button's column, with its hidden "Actions" header, arrives with the
-       triage tasks (decision 22), so this grid has seven columns. *@
+       cell and on its button, which stop the click (decisions 22 and 23). *@
     <div class="grid @(_page is null ? null : "clickable")" aria-busy="@(_page is null ? "true" : null)">
         <FluentDataGrid TGridItem="FindingRow" Items="@(_page is null ? SkeletonRows : _page.Rows.AsQueryable())" ItemKey="@(row => row.Id)"
                         RowSize="DataGridRowSize.Medium" OnRowClick="@OpenFinding">
-            <TemplateColumn Title="Severity" Width="100px">
+            <TemplateColumn Title="Severity" Width="84px">
                 @if (IsSkeleton(context))
                 {
                     <FluentSkeleton Shimmer="true" Width="56px" Height="14px" />
@@ -185,7 +201,7 @@ else if (_page is not null || !_live.Failed)
                     </a>
                 }
             </TemplateColumn>
-            <TemplateColumn Title="Repository" Width="170px">
+            <TemplateColumn Title="Repository" Width="160px">
                 @if (IsSkeleton(context))
                 {
                     <FluentSkeleton Shimmer="true" Width="120px" Height="12px" />
@@ -200,10 +216,10 @@ else if (_page is not null || !_live.Failed)
                     <FluentTooltip Anchor="@AnchorId(context, "repository")" UseTooltipService="false">Azure DevOps ID @context.AzureDevOpsId</FluentTooltip>
                 }
             </TemplateColumn>
-            <TemplateColumn Title="Location" Width="240px">
+            <TemplateColumn Title="Location" Width="120px">
                 @if (IsSkeleton(context))
                 {
-                    <FluentSkeleton Shimmer="true" Width="180px" Height="12px" />
+                    <FluentSkeleton Shimmer="true" Width="88px" Height="12px" />
                 }
                 else
                 {
@@ -213,7 +229,7 @@ else if (_page is not null || !_live.Failed)
                     <FluentTooltip Anchor="@AnchorId(context, "location")" UseTooltipService="false">@LocationOf(context)</FluentTooltip>
                 }
             </TemplateColumn>
-            <TemplateColumn Title="First seen" Width="96px">
+            <TemplateColumn Title="First seen" Width="100px">
                 @if (IsSkeleton(context))
                 {
                     <FluentSkeleton Shimmer="true" Width="48px" Height="12px" />
@@ -237,7 +253,7 @@ else if (_page is not null || !_live.Failed)
                     <FluentTooltip Anchor="@AnchorId(context, "last")" UseTooltipService="false">@RelativeTime.Tooltip(context.LastSeenUtc)</FluentTooltip>
                 }
             </TemplateColumn>
-            <TemplateColumn Title="Status" Width="190px">
+            <TemplateColumn Title="Status" Width="176px">
                 @if (IsSkeleton(context))
                 {
                     <FluentSkeleton Shimmer="true" Width="64px" Height="14px" />
@@ -246,6 +262,26 @@ else if (_page is not null || !_live.Failed)
                 {
                     <FindingStatusBadge State="@context.State" SuppressedUntilUtc="@context.SuppressedUntilUtc" />
                 }
+            </TemplateColumn>
+            <TemplateColumn Title="Actions" Width="140px">
+                <HeaderCellTitleTemplate>
+                    @* Named for screen readers only, as Findings.dc.html draws it: the buttons say what they do (decision 15) *@
+                    <span class="visually-hidden">Actions</span>
+                </HeaderCellTitleTemplate>
+                <ChildContent>
+                    @if (IsSkeleton(context))
+                    {
+                        <FluentSkeleton Shimmer="true" Width="96px" Height="12px" />
+                    }
+                    else if (context.State == FindingState.Open)
+                    {
+                        @* Outline, not accent: one primary action per view. On every Open row, an expired false positive among
+                           them, since it can be marked again (decision 9). Its click stops there: the row it is in opens the
+                           finding's page, which opening the dialog must not also do (decision 22). Reopen on the other rows
+                           arrives with its own task, since no button does nothing. *@
+                        <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" StopPropagation="true" OnClick="@(() => MarkFalsePositiveAsync(context))">Mark false positive</FluentButton>
+                    }
+                </ChildContent>
             </TemplateColumn>
         </FluentDataGrid>
     </div>
@@ -348,6 +384,10 @@ else if (_page is not null || !_live.Failed)
 
     // The filter the rows shown were read with, for choosing the empty state (decision 32)
     private FindingFilter _readFilter = FindingFilter.Default;
+
+    // How many Mark false positive saves found their finding changed since the last one that was saved: above zero shows the
+    // Changed bar, and numbers it (decisions 41 and 44)
+    private int _changedBars;
 
     // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
     // closes. Its reads are numbered, so the rows of a filter no longer chosen never replace the newer filter's (Issue 4a
@@ -722,6 +762,44 @@ else if (_page is not null || !_live.Failed)
         }
 
         Navigation.NavigateTo(FindingAddress(row.Item));
+    }
+
+    // An Open row's button: the dialog for its finding, named as the row names it, its repository and project line as its
+    // Repository cell has them (decisions 18, 22 and 39). The dialog saves by itself; the page shows what came of it.
+    private async Task MarkFalsePositiveAsync(FindingRow row)
+    {
+        FindingName name = NameOf(row);
+        TriageOutcome? outcome = await MarkFalsePositiveDialog.ShowAsync(Dialogs, row.Id, $"{name} · {row.RepositoryName} · {ProjectLine(row)}");
+
+        // Cancelled, which saved nothing; or the page closed while the dialog was open, and has nothing to show it on
+        if (outcome is null || _live.Stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (outcome == TriageOutcome.Saved)
+        {
+            // An earlier Changed bar no longer says what happened last
+            _changedBars = 0;
+
+            // Not awaited: Fluent's toast completes only when it closes, and the page does not wait for it. Undo needs
+            // Reopen, which arrives with its own task (decision 47).
+            _ = Notifications.ShowSuccessToastAsync("Marked false positive", $"{name}.");
+        }
+        else
+        {
+            _changedBars++;
+        }
+
+        // At once, not at the next 10-second re-read, so the row shows its state now: the new one when saved, the latest when
+        // it had changed (decision 41)
+        await _live.ReadAsync();
+    }
+
+    // The Changed bar's @key: a new one for each change, so a bar dismissed is not the one shown for the next
+    private string ChangedBarKey()
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"changed-{_changedBars}");
     }
 
     // A placeholder row of the loading grid, which draws a skeleton in each cell (decision 31)

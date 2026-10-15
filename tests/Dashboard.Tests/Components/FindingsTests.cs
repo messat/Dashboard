@@ -23,8 +23,8 @@ namespace Dashboard.Tests.Components
     // The Findings page (#126): its states, each column, the filters and the URL that holds them, the paging and the re-read
     // every 10 seconds on a fake clock (Issue 5 design, decisions 14 to 21, 23 to 33; Issue 5 plan, Review Focus 1). As
     // Scan activity's, the page takes its filters from the query string, which bUnit supplies only from the address it
-    // navigated to, so each test opens the page at an address, as the nav or a link would. The grid's button column
-    // arrives with Task 8, so the grid here has seven columns.
+    // navigated to, so each test opens the page at an address, as the nav or a link would. The eighth column holds the row's
+    // button, Mark false positive on an Open row (decision 22).
     [TestFixture]
     public class FindingsTests
     {
@@ -33,7 +33,8 @@ namespace Dashboard.Tests.Components
 
         private const string ReadFailedText = "Can't read the scan database right now. The error is in the log. Trying again every 10 seconds.";
 
-        private static readonly string[] Columns = { "Severity", "Finding", "Repository", "Location", "First seen", "Last seen", "Status" };
+        // The last column's header is for screen readers only: its buttons say what they do (decision 15)
+        private static readonly string[] Columns = { "Severity", "Finding", "Repository", "Location", "First seen", "Last seen", "Status", "Actions" };
 
         [Test]
         public void Render_ShowsTheHeaderAndFilters()
@@ -101,7 +102,7 @@ namespace Dashboard.Tests.Components
                     Assert.That(page.Find(".count").TextContent, Is.EqualTo("Reading the scan database"));
                     Assert.That(page.FindAll("thead th").Select(TextOf), Is.EqualTo(Columns));
                     Assert.That(Rows(page), Has.Count.EqualTo(6));
-                    Assert.That(Rows(page), Has.All.Matches<IElement>(row => row.QuerySelectorAll("td").Length == 7
+                    Assert.That(Rows(page), Has.All.Matches<IElement>(row => row.QuerySelectorAll("td").Length == 8
                         && row.QuerySelectorAll("td").All(cell => cell.QuerySelector(".fluent-skeleton") is not null && TextOf(cell).Length == 0)));
                     Assert.That(page.FindAll("fluent-badge, a, .name"), Is.Empty);
                     Assert.That(page.Find(".grid").GetAttribute("aria-busy"), Is.EqualTo("true"));
@@ -334,7 +335,7 @@ namespace Dashboard.Tests.Components
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(page.FindAll("thead th").Select(TextOf), Is.EqualTo(Columns));
-                    Assert.That(cells, Has.Length.EqualTo(7));
+                    Assert.That(cells, Has.Length.EqualTo(8));
 
                     Assert.That(TextOf(cells[0].QuerySelector("fluent-badge")!), Is.EqualTo("High"));
                     Assert.That(cells[0].QuerySelector("fluent-badge")?.ClassName, Is.EqualTo("severity-high"));
@@ -612,6 +613,183 @@ namespace Dashboard.Tests.Components
 
                 Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
                 read.SetResult(SampleFindings.PageOf(0));
+            }
+        }
+
+        // Components.dc.html: an outline Mark false positive button on each Open row, an expired false positive among them, in
+        // the column whose header is for screen readers only. A Suppressed or Resolved row has no button until Reopen arrives,
+        // since no button does nothing (decisions 9, 15 and 22).
+        [Test]
+        public void Render_OpenRows_HaveTheMarkFalsePositiveButton()
+        {
+            FindingRow[] rows =
+            {
+                SampleFindings.Row(43, 4),
+                SampleFindings.Row(42, 4) with { SuppressedUntilUtc = new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Unspecified) },
+                SampleFindings.Row(41, 4, Severity.High, FindingState.Suppressed),
+                SampleFindings.Row(40, 4, Severity.High, FindingState.Resolved)
+            };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(4, rows)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=All", 4);
+
+                IElement header = page.FindAll("thead th")[7];
+                IReadOnlyList<IElement?> buttons = Rows(page).Select(row => row.QuerySelectorAll("td")[7].QuerySelector("fluent-button")).ToList();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(header.QuerySelector(".visually-hidden")?.TextContent, Is.EqualTo("Actions"));
+                    Assert.That(buttons.Take(2).Select(button => button is null ? null : TextOf(button)), Is.EqualTo(new[] { "Mark false positive", "Mark false positive" }));
+                    Assert.That(buttons.Take(2).Select(button => button?.GetAttribute("appearance")), Is.EqualTo(new[] { "outline", "outline" }));
+                    Assert.That(buttons.Skip(2), Has.All.Null);
+                }
+            }
+        }
+
+        // The button opens the dialog for its own row's finding, named with its repository and project line as the Repository
+        // cell names them, here a twin's; and its click stops there, as the row it sits in would open the finding's page
+        // (decisions 18, 22 and 39)
+        [Test]
+        public void Button_Click_OpensTheDialogAndNotTheRow()
+        {
+            FakeFindingTriage triage = new FakeFindingTriage();
+            FindingPage findings = SampleFindings.PageOf(2, SampleFindings.Row(41, 1), SampleFindings.Row(40, 4));
+            using (BunitContext context = TriageContext(FakeFindingQueries.Returning(findings), triage, new FakeNotificationService(), out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 2);
+                string before = context.Services.GetRequiredService<NavigationManager>().Uri;
+
+                MarkButton(page, 0)!.Click();
+                dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+                string address = context.Services.GetRequiredService<NavigationManager>().Uri;
+                string subtitle = MarkFalsePositiveDialogDriver.Subtitle(dialogs);
+                MarkFalsePositiveDialogDriver.ConfirmWith(dialogs, "Only runs against the test database");
+                dialogs.WaitForState(() => !MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(address, Is.EqualTo(before));
+                    Assert.That(subtitle, Is.EqualTo("SQL built from strings · victim-repo · Kudos Wall · a94e21f6"));
+                    Assert.That(triage.Calls.Select(call => call.FindingId), Is.EqualTo(new[] { 41 }));
+                }
+            }
+        }
+
+        // Saved: the dialog closes and the page reads again at once, not at the next 10-second re-read, so the row shows its new
+        // state in place, and the toast names the finding, with no Undo until Reopen arrives (decisions 41 and 47)
+        [Test]
+        public void Dialog_Saved_ReReadsAndShowsTheToast()
+        {
+            FindingRow open = SampleFindings.Row(40, 4);
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(SampleFindings.PageOf(1, open)),
+                () => Task.FromResult(SampleFindings.PageOf(1, open with { State = FindingState.Suppressed })));
+            FakeNotificationService notifications = new FakeNotificationService();
+            using (BunitContext context = TriageContext(queries, new FakeFindingTriage(), notifications, out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=All", 1);
+
+                MarkButton(page, 0)!.Click();
+                dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+                MarkFalsePositiveDialogDriver.ConfirmWith(dialogs, "Only runs against the test database");
+                page.WaitForState(() => queries.ListCalls == 2 && StatusOf(page, 0) == "Suppressed");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(MarkFalsePositiveDialogDriver.IsOpen(dialogs), Is.False);
+                    Assert.That(notifications.SuccessToasts, Is.EqualTo(new[] { "Marked false positive SQL built from strings." }));
+                    Assert.That(page.FindAll("fluent-message-bar"), Is.Empty);
+                    Assert.That(MarkButton(page, 0), Is.Null);
+                }
+            }
+        }
+
+        // Changed: nothing was saved, so there is no toast; the page reads again at once and says so in a warning bar above the
+        // grid, which can be dismissed (decisions 41 and 44)
+        [Test]
+        public void Dialog_Changed_ShowsTheChangedBar()
+        {
+            FindingRow open = SampleFindings.Row(40, 4);
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(SampleFindings.PageOf(1, open)),
+                () => Task.FromResult(SampleFindings.PageOf(1, open with { State = FindingState.Resolved })));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage { Outcome = TriageOutcome.Changed };
+            using (BunitContext context = TriageContext(queries, triage, notifications, out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=All", 1);
+
+                MarkButton(page, 0)!.Click();
+                dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+                MarkFalsePositiveDialogDriver.ConfirmWith(dialogs, "Only runs against the test database");
+                page.WaitForState(() => queries.ListCalls == 2 && page.FindAll("fluent-message-bar").Count == 1 && StatusOf(page, 0) == "Resolved");
+
+                IElement bar = page.Find("fluent-message-bar");
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(bar), Is.EqualTo("This finding changed before your change was saved, so nothing was saved. It now shows its latest state."));
+                    Assert.That(bar.GetAttribute("intent"), Is.EqualTo("warning"));
+                    Assert.That(bar.QuerySelector("fluent-button"), Is.Not.Null, "The bar cannot be dismissed");
+                    Assert.That(page.Markup.IndexOf("fluent-message-bar", StringComparison.Ordinal), Is.LessThan(page.Markup.IndexOf("<table", StringComparison.Ordinal)));
+                    Assert.That(notifications.SuccessToasts, Is.Empty);
+                }
+            }
+        }
+
+        // A Changed bar once dismissed comes back for the next change, still one bar; and a save that is saved takes an old one
+        // away, since it no longer says what happened last (decisions 41 and 44)
+        [Test]
+        public void ChangedBar_ComesBackAfterDismissingAndGoesWithASave()
+        {
+            FakeFindingTriage triage = new FakeFindingTriage { Outcome = TriageOutcome.Changed };
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(2, SampleFindings.Row(41, 4), SampleFindings.Row(40, 4)));
+            using (BunitContext context = TriageContext(queries, triage, new FakeNotificationService(), out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 2);
+
+                MarkFrom(page, dialogs, 0);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 1);
+                page.Find("fluent-message-bar fluent-button").Click();
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 0);
+                MarkFrom(page, dialogs, 1);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 1);
+                int barsAfterTheSecondChange = page.FindAll("fluent-message-bar").Count;
+
+                triage.Outcome = TriageOutcome.Saved;
+                MarkFrom(page, dialogs, 0);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 0);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(barsAfterTheSecondChange, Is.EqualTo(1));
+                    Assert.That(triage.Calls.Select(call => call.FindingId), Is.EqualTo(new[] { 41, 40, 41 }));
+                }
+            }
+        }
+
+        // Cancel saves nothing and changes nothing on the page: no read, no bar, no toast (decision 41)
+        [Test]
+        public void Dialog_Cancelled_ChangesNothing()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(1, SampleFindings.Row(40, 4)));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications, out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                MarkButton(page, 0)!.Click();
+                dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+                MarkFalsePositiveDialogDriver.Dismiss(dialogs, "Cancel");
+                dialogs.WaitForState(() => !MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.ListCalls, Is.EqualTo(1));
+                    Assert.That(triage.Calls, Is.Empty);
+                    Assert.That(notifications.SuccessToasts, Is.Empty);
+                    Assert.That(page.FindAll("fluent-message-bar"), Is.Empty);
+                }
             }
         }
 
@@ -1671,6 +1849,25 @@ namespace Dashboard.Tests.Components
             return context;
         }
 
+        // Fluent's context with the page's services and the triage's: the queries, a clock at Now, the triage and the toasts'
+        // service the test holds, then Fluent's own dialog provider, which shows the dialog the page opens, as FluentProviders
+        // does in the app's layout
+        private static BunitContext TriageContext(FakeFindingQueries queries, FakeFindingTriage triage, FakeNotificationService notifications, out IRenderedComponent<FluentDialogProvider> dialogs)
+        {
+            BunitContext context = FluentTestContext.Create();
+            context.Services.AddSingleton<IFindingQueries>(queries);
+            context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
+            context.Services.AddSingleton<ILogger<Findings>>(new FakeLogger<Findings>());
+            context.Services.AddSingleton(new FindingsListAddress());
+            context.Services.AddSingleton<IFindingTriage>(triage);
+            // After Fluent's own, so the page gets this one
+            context.Services.AddSingleton<INotificationService>(notifications);
+            context.AddBunitPersistentComponentState();
+            FluentTestContext.UseInteractiveServer(context);
+            dialogs = context.Render<FluentDialogProvider>();
+            return context;
+        }
+
         // PageContext's services with a navigation manager that holds the page's address updates back, as a circuit does
         // until the browser answers. Registered after bUnit's own, so the page and its query values both take it (Issue 4a
         // design, decision 11).
@@ -1799,6 +1996,27 @@ namespace Dashboard.Tests.Components
         private static IReadOnlyList<IElement> Rows(IRenderedComponent<Findings> page)
         {
             return page.FindAll("tbody tr").ToList();
+        }
+
+        // The Mark false positive button of the row at this index, or null when the row has none
+        private static IElement? MarkButton(IRenderedComponent<Findings> page, int index)
+        {
+            return Rows(page)[index].QuerySelectorAll("td")[7].QuerySelector("fluent-button");
+        }
+
+        // Marks the row at this index false positive through the dialog, and waits until the dialog has gone
+        private static void MarkFrom(IRenderedComponent<Findings> page, IRenderedComponent<FluentDialogProvider> dialogs, int index)
+        {
+            MarkButton(page, index)!.Click();
+            dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+            MarkFalsePositiveDialogDriver.ConfirmWith(dialogs, "Only runs against the test database");
+            dialogs.WaitForState(() => !MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+        }
+
+        // The Status badge of the row at this index
+        private static string StatusOf(IRenderedComponent<Findings> page, int index)
+        {
+            return TextOf(Rows(page)[index].QuerySelectorAll("td")[6].QuerySelector("fluent-badge")!);
         }
 
         private static IReadOnlyList<string> Names(IRenderedComponent<Findings> page)

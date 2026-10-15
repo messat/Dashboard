@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.FluentUI.AspNetCore.Components;
 using NUnit.Framework;
 
 namespace Dashboard.Tests.Components
@@ -24,7 +25,7 @@ namespace Dashboard.Tests.Components
     // A finding's own page (#129): its states, its header, the state bar that says why it is in its state, the Where, What,
     // Evidence and History cards, the way back to the list, and the re-read every 10 seconds on a fake clock (Issue 5 design,
     // decisions 34 to 38; Issue 5 plan, Review Focus 2). The page is rendered by its Id parameter, as the router gives it.
-    // The header's buttons arrive with the triage tasks, so only their place is tested here.
+    // The header's Mark false positive opens the dialog in Fluent's own dialog provider, which these tests render beside the page.
     [TestFixture]
     public class FindingDetailPageTests
     {
@@ -186,8 +187,123 @@ namespace Dashboard.Tests.Components
                     Assert.That(page.FindAll(".meta .item").Select(TextOf), Is.EqualTo(new[] { "Code pattern", "Finding 40", "First seen 12 Oct", "Last seen 1 d ago" }));
                     Assert.That(TooltipOf(page, "finding-first-seen"), Is.EqualTo("2026-10-12 02:00 UTC"));
                     Assert.That(TooltipOf(page, "finding-last-seen"), Is.EqualTo("2026-10-14 02:00 UTC"));
-                    Assert.That(page.FindAll(".header .actions"), Has.Count.EqualTo(1), "The place the triage tasks put the header's buttons");
+                    Assert.That(page.FindAll(".header .actions"), Has.Count.EqualTo(1), "The place the header's buttons go");
                     Assert.That(TabTitle(context, page), Is.EqualTo("SQL built from strings · Code Repo Analysis"));
+                }
+            }
+        }
+
+        // FindingDetail.dc.html: an Open finding, an expired false positive among them, has Mark false positive on the right of
+        // the header, the accent button, the page's one primary action (decision 34)
+        [TestCase("Open")]
+        [TestCase("SuppressionExpired")]
+        public void Header_OpenFinding_HasMarkFalsePositive(string state)
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.ReturningDetail(DetailIn(state)), out _, out _, out _))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                IElement button = page.FindAll(".header .actions fluent-button").Single();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(button), Is.EqualTo("Mark false positive"));
+                    Assert.That(button.GetAttribute("appearance"), Is.EqualTo("primary"));
+                }
+            }
+        }
+
+        // A false positive or a resolved finding cannot be marked false positive; its Reopen arrives with its own task, since no
+        // button does nothing (decision 34)
+        [TestCase("SuppressedUntil")]
+        [TestCase("SuppressedForGood")]
+        [TestCase("ResolvedByAPerson")]
+        public void Header_SuppressedOrResolvedFinding_HasNoMarkFalsePositive(string state)
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.ReturningDetail(DetailIn(state)), out _, out _, out _))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                Assert.That(page.FindAll(".header .actions fluent-button"), Is.Empty);
+            }
+        }
+
+        // The header's button opens the dialog for this finding, named with its repository and project line as the Where card
+        // names them (decisions 34 and 39)
+        [Test]
+        public void Header_MarkFalsePositive_OpensTheDialogForThisFinding()
+        {
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(FakeFindingQueries.ReturningDetail(SampleFindings.Detail(40, 4)), triage, new FakeNotificationService(), out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                page.Find(".header .actions fluent-button").Click();
+                dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+                string subtitle = MarkFalsePositiveDialogDriver.Subtitle(dialogs);
+                MarkFalsePositiveDialogDriver.ConfirmWith(dialogs, "Only runs against the test database");
+                dialogs.WaitForState(() => !MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(subtitle, Is.EqualTo("SQL built from strings · ProblemApp · Kudos Wall"));
+                    Assert.That(triage.Calls.Select(call => call.FindingId), Is.EqualTo(new[] { 40 }));
+                }
+            }
+        }
+
+        // Saved: the page reads again at once, so the status badge, the state bar and the buttons change in place, and the toast
+        // names the finding (decisions 41 and 47)
+        [Test]
+        public void Dialog_Saved_ReReadsAndShowsTheToast()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("SuppressedUntil")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            using (BunitContext context = TriageContext(queries, new FakeFindingTriage(), notifications, out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                page.Find(".header .actions fluent-button").Click();
+                dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+                MarkFalsePositiveDialogDriver.ConfirmWith(dialogs, "Only runs against the test database");
+                page.WaitForState(() => queries.GetCalls == 2 && TextOf(page.Find(".title-line .finding-status fluent-badge")) == "Suppressed · until 12 Nov");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(MarkFalsePositiveDialogDriver.IsOpen(dialogs), Is.False);
+                    Assert.That(notifications.SuccessToasts, Is.EqualTo(new[] { "Marked false positive SQL built from strings." }));
+                    Assert.That(page.FindAll(".header .actions fluent-button"), Is.Empty);
+                    Assert.That(page.FindAll("fluent-message-bar[intent='warning']"), Is.Empty);
+                }
+            }
+        }
+
+        // Changed: nothing was saved, so there is no toast; the page reads again at once, shows the finding's latest state and
+        // says why in a warning bar (decision 41)
+        [Test]
+        public void Dialog_Changed_ShowsTheChangedBar()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByTheScanner")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage { Outcome = TriageOutcome.Changed };
+            using (BunitContext context = TriageContext(queries, triage, notifications, out IRenderedComponent<FluentDialogProvider> dialogs))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                page.Find(".header .actions fluent-button").Click();
+                dialogs.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(dialogs));
+                MarkFalsePositiveDialogDriver.ConfirmWith(dialogs, "Only runs against the test database");
+                page.WaitForState(() => queries.GetCalls == 2 && page.FindAll("fluent-message-bar[intent='warning']").Count == 1);
+
+                IElement bar = page.Find("fluent-message-bar[intent='warning']");
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(bar), Is.EqualTo("This finding changed before your change was saved, so nothing was saved. It now shows its latest state."));
+                    Assert.That(TextOf(page.Find(".title-line .finding-status fluent-badge")), Is.EqualTo("Resolved"));
+                    Assert.That(notifications.SuccessToasts, Is.Empty);
                 }
             }
         }
@@ -1203,6 +1319,25 @@ namespace Dashboard.Tests.Components
             context.Services.AddSingleton(list ?? new FindingsListAddress());
             state = context.AddBunitPersistentComponentState();
             FluentTestContext.UseInteractiveServer(context);
+            return context;
+        }
+
+        // Fluent's context with the page's services and the triage's: the queries, a clock at Now, the triage and the toasts'
+        // service the test holds, then Fluent's own dialog provider, which shows the dialog the page opens, as FluentProviders
+        // does in the app's layout
+        private static BunitContext TriageContext(FakeFindingQueries queries, FakeFindingTriage triage, FakeNotificationService notifications, out IRenderedComponent<FluentDialogProvider> dialogs)
+        {
+            BunitContext context = FluentTestContext.Create();
+            context.Services.AddSingleton<IFindingQueries>(queries);
+            context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
+            context.Services.AddSingleton<ILogger<FindingDetailPage>>(new FakeLogger<FindingDetailPage>());
+            context.Services.AddSingleton(new FindingsListAddress());
+            context.Services.AddSingleton<IFindingTriage>(triage);
+            // After Fluent's own, so the page gets this one
+            context.Services.AddSingleton<INotificationService>(notifications);
+            context.AddBunitPersistentComponentState();
+            FluentTestContext.UseInteractiveServer(context);
+            dialogs = context.Render<FluentDialogProvider>();
             return context;
         }
 

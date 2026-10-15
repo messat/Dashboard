@@ -12,11 +12,13 @@
 @inject ILogger<FindingDetailPage> Logger
 @inject PersistentComponentState ApplicationState
 @inject FindingsListAddress ListAddress
+@inject IDialogService Dialogs
+@inject INotificationService Notifications
 
 @* FindingDetail.dc.html, FindingDetailSuppressed.dc.html, FindingDetailLoading.dc.html and FindingDetailNotFound.dc.html: one
-   finding, where it is, what it is, the evidence for it and its history, with the way back to the list, re-read every 10 seconds.
-   It only reads: the header's buttons arrive with the triage tasks. Built as the Findings page is (Issue 5 design, decisions 34
-   to 38). *@
+   finding, where it is, what it is, the evidence for it and its history, with the way back to the list, re-read every 10 seconds,
+   and Mark false positive in the header of an Open one. Built as the Findings page is (Issue 5 design, decisions 34 to 41 and
+   47). *@
 <PageTitle>@CrumbName · Code Repo Analysis</PageTitle>
 
 <div class="finding-page">
@@ -28,14 +30,27 @@
         <span class="current" aria-current="page">@CrumbName</span>
     </nav>
 
-    @* One bar for a read that fails, whether or not a finding is shown: stale details with a clear warning beat a blank page
-       (decision 38, as decision 33) *@
-    @if (_live.Failed)
+    @if (_live.Failed || _changed)
     {
         <div class="bars">
-            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
-                <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
-            </FluentMessageBar>
+            @* One bar for a read that fails, whether or not a finding is shown: stale details with a clear warning beat a blank
+               page (decision 38, as decision 33) *@
+            @if (_live.Failed)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                    <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
+                </FluentMessageBar>
+            }
+
+            @* The finding changed before a Mark false positive was saved, so nothing was saved, and the page has read it again.
+               Only the grid's bar can be dismissed (decision 44): this one goes with the next save that is saved, or with
+               another finding. *@
+            @if (_changed)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false">
+                    <strong>This finding changed before your change was saved, so nothing was saved.</strong> It now shows its latest state.
+                </FluentMessageBar>
+            }
         </div>
     }
 
@@ -75,9 +90,14 @@
                 </p>
             </div>
             <div class="actions">
-                @* The header's buttons go here, on the right, by state (decision 34): Mark false positive, the one accent
-                   action, and Mark resolved for an Open finding, and Reopen for a Suppressed or Resolved one. They arrive with
-                   the Mark false positive, Mark resolved and Reopen tasks, since no button does nothing (Issue 2 design, decision 2). *@
+                @* The header's buttons, on the right, by state (decision 34): Mark false positive, the one accent action, for
+                   an Open finding, an expired false positive among them, since it can be marked again (decision 9). Mark
+                   resolved beside it, and Reopen for a Suppressed or Resolved finding, arrive with their own task, since no
+                   button does nothing (Issue 2 design, decision 2). *@
+                @if (finding.State == FindingState.Open)
+                {
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@(() => MarkFalsePositiveAsync(finding))">Mark false positive</FluentButton>
+                }
             </div>
         </div>
 
@@ -271,6 +291,9 @@
     // A read succeeded and no finding has this Id
     private bool _notFound;
 
+    // The last Mark false positive found the finding changed, so nothing was saved: the Changed bar (decision 41)
+    private bool _changed;
+
     // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
     // closes. Its reads are numbered, so the answer for a finding no longer shown never replaces the newer one's (Issue 4a
     // design, decisions 1 to 5). Made first thing in OnInitializedAsync, which runs before the first render: its read uses
@@ -335,6 +358,7 @@
         _shownId = Id;
         _finding = null;
         _notFound = false;
+        _changed = false;
         await _live.ReadAsync();
     }
 
@@ -364,6 +388,33 @@
         _finding = finding;
         _notFound = finding is null;
         return Task.CompletedTask;
+    }
+
+    // The header's button: the dialog for this finding, named as the header names it, its repository and project line as the
+    // Where card has them (decisions 34 and 39). The dialog saves by itself; the page shows what came of it.
+    private async Task MarkFalsePositiveAsync(FindingDetail finding)
+    {
+        FindingName name = NameOf(finding);
+        TriageOutcome? outcome = await MarkFalsePositiveDialog.ShowAsync(Dialogs, finding.Id, $"{name} · {finding.RepositoryName} · {ProjectLine(finding)}");
+
+        // Cancelled, which saved nothing; the page closed while the dialog was open; or Back or Forward took it to another
+        // finding meanwhile: in each, there is nothing of this save to show here
+        if (outcome is null || _live.Stopping.IsCancellationRequested || finding.Id != _shownId)
+        {
+            return;
+        }
+
+        // A Changed bar for an earlier try no longer says what happened last
+        _changed = outcome == TriageOutcome.Changed;
+        if (outcome == TriageOutcome.Saved)
+        {
+            // Not awaited: Fluent's toast completes only when it closes, and the page does not wait for it. Undo needs
+            // Reopen, which arrives with its own task (decision 47).
+            _ = Notifications.ShowSuccessToastAsync("Marked false positive", $"{name}.");
+        }
+
+        // At once, not at the next 10-second re-read, so the badge, the state bar and the buttons change in place (decision 41)
+        await _live.ReadAsync();
     }
 
     // The rule's title, or for a package finding the package, its version and what is wrong with it (decision 14)

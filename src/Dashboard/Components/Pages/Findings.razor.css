@@ -99,10 +99,32 @@
     overflow-x: auto;
 }
 
-/* The seven columns take about 850 px and the Finding column the rest, so the table holds 1200 px before the box scrolls:
-   a package's name, version and advisory then fits its two lines. The triage tasks' button column will need this raised. */
+/* The seven fixed columns take 876 px and the Finding column the rest, at least 248 px, which keeps the longest package name,
+   version and advisory to the two lines a 44 px row holds: Fluent's cells cut off a third. So the table holds 1124 px before
+   the box scrolls, about the mockup's 1100: at 1440 px it fits the 1128 px box, and at 1024 px the box scrolls inside itself,
+   never the page. */
 .grid ::deep table {
-    min-width: 1200px;
+    min-width: 1124px;
+}
+
+/* Cells 12 px in from each side, as Findings.dc.html spaces them, rather than Fluent's 18 px: only so do the eight columns fit
+   the box at 1440 px. A header's title sits in two wrappers of Fluent's, 2 px and 6 px in, so its own 4 px makes up the 12. */
+.grid ::deep td {
+    padding-inline: var(--spacingHorizontalM);
+}
+
+.grid ::deep th [col-title] {
+    padding-inline: var(--spacingHorizontalXS);
+}
+
+/* The Actions header, named for screen readers only, as Repositories' Scan now header is (decision 15) */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
 }
 
 /* A row that can be clicked, once there are rows: the loading grid's placeholders open nothing (decision 23) */
