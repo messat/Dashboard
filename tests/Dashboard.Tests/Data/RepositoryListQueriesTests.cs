@@ -109,12 +109,12 @@ namespace Dashboard.Tests.Data
             using (SqliteTestDatabase database = new SqliteTestDatabase())
             {
                 InsertRepositories(database, SampleRepositories.Rows);
-                InsertFinding(database, 1, repositoryId: 4, "Critical", "Open");
-                InsertFinding(database, 2, repositoryId: 4, "Critical", "Open");
-                InsertFinding(database, 3, repositoryId: 4, "High", "Open");
-                InsertFinding(database, 4, repositoryId: 4, "Critical", "Resolved");
-                InsertFinding(database, 5, repositoryId: 4, "High", "Suppressed");
-                InsertFinding(database, 6, repositoryId: 1, "Low", "Open");
+                InsertFinding(database, 1, repositoryId: 4, Severity.Critical, FindingStatus.Open);
+                InsertFinding(database, 2, repositoryId: 4, Severity.Critical, FindingStatus.Open);
+                InsertFinding(database, 3, repositoryId: 4, Severity.High, FindingStatus.Open);
+                InsertFinding(database, 4, repositoryId: 4, Severity.Critical, FindingStatus.Resolved);
+                InsertFinding(database, 5, repositoryId: 4, Severity.High, FindingStatus.Suppressed);
+                InsertFinding(database, 6, repositoryId: 1, Severity.Low, FindingStatus.Open);
 
                 IReadOnlyList<RepositorySummary> summaries = await new RepositoryListQueries(database.CreateFactory()).ListAsync(CancellationToken.None);
 
@@ -222,11 +222,16 @@ namespace Dashboard.Tests.Data
                 id, repositoryId, status, startedUtc));
         }
 
-        private static void InsertFinding(SqliteTestDatabase database, int id, int repositoryId, string severity, string status)
+        // A Suppressed finding is given the reason the database insists on (Issue 5 design, decision 7)
+        private static void InsertFinding(SqliteTestDatabase database, int id, int repositoryId, Severity severity, FindingStatus status)
         {
-            database.Execute(string.Format(CultureInfo.InvariantCulture,
-                "INSERT INTO Findings (Id, RepositoryId, Severity, Status) VALUES ({0}, {1}, '{2}', '{3}')",
-                id, repositoryId, severity, status));
+            Finding finding = SampleFindings.Make(id, repositoryId, severity, status);
+            if (status == FindingStatus.Suppressed)
+            {
+                finding.SuppressionReason = "Only runs against the test database";
+            }
+
+            SampleFindings.Insert(database, finding);
         }
     }
 }
