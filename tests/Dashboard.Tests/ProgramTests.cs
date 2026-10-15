@@ -321,6 +321,56 @@ namespace Dashboard.Tests
             }
         }
 
+        // The Scan activity page as served holds its rows, its count and no renderer error, from the fake scan run queries
+        // (Issue 4 design, decisions 1 and 16)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesTheScanActivityRows()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/scans")));
+
+            string page = ScansBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/scans"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("ProblemApp"));
+                Assert.That(page, Does.Contain("Azure DevOps ID a10aaa4b-2a48-403e-81dd-8724f07b3f85"));
+                Assert.That(page, Does.Contain("2 scan runs"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read is the path that streams: the loading grid first, then the rows, in the same response, with the grid
+        // first drawn in the first render (Issue 4 design, decision 16)
+        [Test]
+        public async Task RunAsync_WhenTheScanRunReadIsSlow_StreamsTheLoadingGridThenTheRows()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeScanRunQueries slow = new FakeScanRunQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return TwoRuns();
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithScanRunQueries(Fakes(result, "/scans"), slow)));
+
+            string page = ScansBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/scans"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(page, Does.Contain("Azure DevOps ID a10aaa4b-2a48-403e-81dd-8724f07b3f85"));
+                Assert.That(page, Does.Contain("2 scan runs"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("ProblemApp", StringComparison.Ordinal)));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
         // Scan now sends through the one QueueClient, and the page's button shares one ScanNow (Issue 3 design,
         // decision 19)
         [Test]
@@ -487,7 +537,7 @@ namespace Dashboard.Tests
             return ValidArgs.Concat(extra).ToArray();
         }
 
-        // The probe, when given, and fakes for the migration history and both queries, so no run reaches a database
+        // The probe, when given, and fakes for the migration history and every query, so no run reaches a database
         private static Action<IServiceCollection> WithFakes(ProbeResult? probe, IMigrationHistory history, IRepositoryQueries queries, params string[] alsoGet)
         {
             return services =>
@@ -501,6 +551,7 @@ namespace Dashboard.Tests
                 services.AddSingleton<IMigrationHistory>(history);
                 services.AddSingleton<IRepositoryQueries>(queries);
                 services.AddSingleton<IRepositoryListQueries>(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries()));
+                services.AddSingleton<IScanRunQueries>(FakeScanRunQueries.Returning(TwoRuns()));
             };
         }
 
@@ -520,10 +571,35 @@ namespace Dashboard.Tests
             };
         }
 
+        // The given fakes, then these scan run queries, registered last so they are the ones the Scan activity page resolves
+        private static Action<IServiceCollection> WithScanRunQueries(Action<IServiceCollection> fakes, IScanRunQueries scanRunQueries)
+        {
+            return services =>
+            {
+                fakes(services);
+                services.AddSingleton<IScanRunQueries>(scanRunQueries);
+            };
+        }
+
         // The Repositories page as served, decoded, or the probe's own failure when it was not fetched
         private static string RepositoriesBody(ProbeResult result)
         {
             return result.Bodies.TryGetValue("/repositories", out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
+        }
+
+        // The Scan activity page as served, decoded, or the probe's own failure when it was not fetched
+        private static string ScansBody(ProbeResult result)
+        {
+            return result.Bodies.TryGetValue("/scans", out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
+        }
+
+        // Two runs of the sample repositories: ProblemApp's Completed and DynamicsWorkbench's Running, the newest first
+        private static ScanRunPage TwoRuns()
+        {
+            return SampleScanRuns.PageOf(
+                2,
+                SampleScanRuns.Run(2, 5, ScanRunStatus.Running, new DateTime(2026, 10, 14, 11, 59, 0, DateTimeKind.Unspecified), null),
+                SampleScanRuns.Run(1, 4, ScanRunStatus.Completed, new DateTime(2026, 10, 14, 5, 0, 0, DateTimeKind.Unspecified), new DateTime(2026, 10, 14, 5, 0, 48, DateTimeKind.Unspecified)));
         }
 
         // The served page's text as a person reads it: tags left out, runs of spaces and line breaks as one space, so a

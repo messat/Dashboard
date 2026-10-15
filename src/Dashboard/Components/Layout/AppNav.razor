@@ -10,5 +10,9 @@
         <FluentNavItem Href="/repositories"
                        IconRest="@(new Icons.Regular.Size20.Database())"
                        IconActive="@(new Icons.Filled.Size20.Database())">Repositories</FluentNavItem>
+        @* Fluent's History icon, after Repositories; Issue 5 puts Findings between them (Issue 4 design, decision 21) *@
+        <FluentNavItem Href="/scans"
+                       IconRest="@(new Icons.Regular.Size20.History())"
+                       IconActive="@(new Icons.Filled.Size20.History())">Scan activity</FluentNavItem>
     </FluentNav>
 </div>
