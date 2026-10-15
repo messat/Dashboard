@@ -41,3 +41,7 @@ The name is the Windows account, not a signed-in person. Whoever can reach the a
 A false positive with no end date stays until someone reopens it, and nobody else has to agree to it. What stands in for approval is visibility. Every false positive keeps who, why and when in its event, is listed under the Suppressed status filter, says "No end date" on its page, and is undone with Reopen.
 
 The decision is revisited with sign-in (#97). The signed-in user's name replaces the Windows account's then, and whether a permanent false positive needs a second approver is looked at again. This ADR is then amended with a dated note, or a new ADR says it replaces this one.
+
+## Amendments
+
+**2026-10-16 (#123):** two corrections from the review of Issue 5's branch. Mark resolved is on a finding's page only (Issue 5 design, decision 42), not on the Findings grid, whose rows have Mark false positive and Reopen; the Context's "on a finding's page, and from the Findings grid" holds for those two. And RepoScanner ADR-003 is cited in the Decision for the dashboard running on App Service in Azure, not for App Service's process account: that the Windows account's name would there be the process account's, the same for every user, is this ADR's own reasoning, not ADR-003's. The decision is otherwise unchanged.

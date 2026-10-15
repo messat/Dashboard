@@ -37,7 +37,7 @@ Three actions change a finding. They are the dashboard's only writes to the scan
 | Mark resolved | The header of an Open finding, with no dialog | An Open finding | `Status` Resolved and `ResolvedUtc` set to now. A Resolved event. A false positive's reason, date and name already on the finding are left as they are |
 | Reopen | The header of a Suppressed or Resolved finding, and the Suppressed and Resolved rows of the Findings grid, with no dialog | A Suppressed or Resolved finding | `Status` Open and `ResolvedUtc` emptied. A Reopened event with no detail. A false positive's reason, date and name are kept for reference, as the scanner keeps them when a false positive expires |
 
-The toasts of Mark false positive and Mark resolved have an Undo, there for a few seconds. It reopens the finding from the state just saved, adding a Reopened event rather than erasing the first one, so the History stays a full record. It still saves if the page has been left before it is clicked. Reopen's toast has no Undo: mark the finding again.
+The toasts of Mark false positive and Mark resolved have an Undo, there for a few seconds. It reopens the finding from the state just saved, adding a Reopened event rather than erasing the first one, so the History stays a full record. It still saves if the page has been left before it is clicked; if it then saves nothing, because the finding had changed or the save failed, a toast of its own, `Undo not saved`, says so, as the page's bar would have. Reopen's toast has no Undo: mark the finding again.
 
 The name saved in `SuppressedBy` and in each event's `Actor` is the Windows account the dashboard runs under, since there is no sign-in yet. The scanner's own events say `scanner`. Anyone who can reach the app can triage, with no second approver, until sign-in arrives with Easy Auth on App Service (DASH-ADR-001, #97). The decision is [DASH-ADR-004](docs/adr/DASH-ADR-004-triage-in-the-dashboard.md).
 
@@ -208,8 +208,12 @@ All three findings end Open again, with the events of steps 1 to 5 added to thei
 - On Scan activity's second page or later, each new run moves the rows down by one, so a row can slip onto the next page between re-reads.
 - Requested is seen only by the person who clicked, and a reload loses it.
 - Locally nothing starts the scanner when a message arrives: it is run by hand, so Requested gives up unless it is started within 2 minutes.
+- A change made on a finding in the second or so while a scan saves the same repository's findings can be overwritten by the scan. Both events stay in the History (DASH-ADR-004).
+- A finding marked resolved by hand comes back on the next scan if its code is still there.
+- Moving or renaming a file gives new findings, and their false positives do not follow (RepoScanner ADR-024).
+- Rule titles, and each rule's "why it matters" and "how to fix" text, are the dashboard's own copy, in `src/Dashboard/Data/FindingRules.cs`. A rule the scanner adds later shows its id until that copy is updated.
 - Every RepoScanner migration stops the dashboard until `ScanDatabaseSchema.ExpectedMigration` is updated, even one that touches nothing the dashboard reads. This is deliberate: someone checks the copy each time.
 - The two copies of the data model, RepoScanner's and the dashboard's, are tied together only by that check.
 - Locally the dashboard connects to SQL Server as you, with your rights. RepoScanner ADR-008's read and write only identity applies in Azure, as `id-dashboard`. The code never changes the schema.
-- Anyone who can reach the app can use it: there is no sign-in until Easy Auth on App Service (DASH-ADR-001). Locally it listens on `localhost` only.
+- Anyone who can reach the app can use it, and can change findings with Mark false positive, Mark resolved and Reopen: there is no sign-in until Easy Auth on App Service (DASH-ADR-001, DASH-ADR-004). Locally it listens on `localhost` only.
 - On a browser's first visit, Fluent's own colours can show until the browser connects and the theme is applied; later visits load in the theme.
