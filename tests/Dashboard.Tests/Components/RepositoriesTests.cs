@@ -10,6 +10,7 @@ using Dashboard.Components.Pages;
 using Dashboard.Data;
 using Dashboard.Queue;
 using Dashboard.Tests.Data;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -43,7 +44,7 @@ namespace Dashboard.Tests.Components
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(page.Find("h1").TextContent, Is.EqualTo("Repositories"));
-                    Assert.That(page.Find(".subtitle").TextContent, Is.EqualTo("Every repository the scanner has seen, its last scan and what is still open."));
+                    Assert.That(page.Find(".subtitle").TextContent, Is.EqualTo("Every repository the scanner has seen, its last scan and what is still open. Click a row to see its findings."));
                     Assert.That(page.Find("fluent-text-input").GetAttribute("placeholder"), Is.EqualTo("Search repositories"));
                     Assert.That(page.Find("fluent-text-input").GetAttribute("type"), Is.EqualTo("search"));
                 }
@@ -309,9 +310,10 @@ namespace Dashboard.Tests.Components
             }
         }
 
-        // Issue 5 adds the row click with Findings; until then no link leads to a dead end (decision 11)
+        // Findings exists now, so the row opens it: the name is a link to the repository's findings, as the subtitle says, and
+        // is the only link in a row (Issue 5 design, decision 48; Issue 3 design, decision 11)
         [Test]
-        public void Render_RowsAreNotLinks()
+        public void Render_NamesLinkToTheirFindings()
         {
             using (BunitContext context = PageContext(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries(CompletedAtFive)), out _, out _, out _))
             {
@@ -322,10 +324,71 @@ namespace Dashboard.Tests.Components
                     using (Assert.EnterMultipleScope())
                     {
                         Assert.That(Rows(page), Has.Count.EqualTo(6));
-                        Assert.That(page.Find("table").QuerySelectorAll("a"), Is.Empty);
-                        Assert.That(page.Markup, Does.Not.Contain("Click a row"));
+                        Assert.That(page.Find(".subtitle").TextContent, Is.EqualTo("Every repository the scanner has seen, its last scan and what is still open. Click a row to see its findings."));
+                        Assert.That(Rows(page).Select(row => (row.QuerySelector(".name")!.TextContent, row.QuerySelector(".name")!.TagName, row.QuerySelector(".name")!.GetAttribute("href"))), Is.EqualTo(new[]
+                        {
+                            ("DynamicsWorkbench", "A", "/findings?repo=5"),
+                            ("Kudos-Wall", "A", "/findings?repo=3"),
+                            ("Power Platform ALM", "A", "/findings?repo=2"),
+                            ("ProblemApp", "A", "/findings?repo=4"),
+                            ("victim-repo", "A", "/findings?repo=6"),
+                            ("victim-repo", "A", "/findings?repo=1")
+                        }));
+                        Assert.That(page.Find("table").QuerySelectorAll("a"), Has.Count.EqualTo(6));
                     }
                 });
+            }
+        }
+
+        // A click anywhere on a row opens the repository's findings, filtered to it (decision 48)
+        [Test]
+        public void RowClick_OpensTheRepositorysFindings()
+        {
+            using (BunitContext context = PageContext(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries(CompletedAtFive)), out _, out _, out _))
+            {
+                IRenderedComponent<Repositories> page = WhenRead(context, 6);
+
+                RowOf(page, 3)!.Click();
+
+                Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo("http://localhost/findings?repo=3"));
+            }
+        }
+
+        // Scan now is a button in the row, and a click on it sends the scan and nothing more: it must not also open the
+        // findings (decision 48)
+        [Test]
+        public void ScanNow_Click_DoesNotOpenTheRow()
+        {
+            FakeScanNow scanNow = new FakeScanNow();
+            using (BunitContext context = PageContext(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries(CompletedAtFive)), scanNow, new FakeNotificationService(), out _, out _, out _))
+            {
+                IRenderedComponent<Repositories> page = WhenRead(context, 6);
+                string before = context.Services.GetRequiredService<NavigationManager>().Uri;
+
+                ButtonOf(page, 4)!.Click();
+                WaitForButton(page, 4, "Requested");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(scanNow.Requests, Is.EqualTo(new[] { 4 }));
+                    Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
+                }
+            }
+        }
+
+        // The name's link leaves the row's click to the browser: a click on it must not also run the row's, which would
+        // open the findings in this tab as well as in the new one a Ctrl-click opens (decision 48)
+        [Test]
+        public void Name_Click_DoesNotAlsoRunTheRowsClick()
+        {
+            using (BunitContext context = PageContext(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries(CompletedAtFive)), out _, out _, out _))
+            {
+                IRenderedComponent<Repositories> page = WhenRead(context, 6);
+                string before = context.Services.GetRequiredService<NavigationManager>().Uri;
+
+                page.Find("#repository-3-name").Click();
+
+                Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
             }
         }
 

@@ -56,8 +56,21 @@
     flex-direction: column;
 }
 
+/* The name is a link to the repository's findings (Issue 5 design, decision 48), in the text colour and not drawn as a link
+   until it is pointed at: the whole row is the target */
 .name {
     font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+    text-decoration: none;
+}
+
+.name:hover {
+    text-decoration: underline;
+}
+
+/* A row that can be clicked, once there are rows: the loading grid's placeholders open nothing */
+.grid.clickable ::deep tbody tr {
+    cursor: pointer;
 }
 
 .project {

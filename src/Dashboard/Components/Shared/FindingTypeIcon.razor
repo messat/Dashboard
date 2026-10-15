@@ -1,0 +1,34 @@
+@using Dashboard.Data
+
+@* The finding type's 16 px icon, named for screen readers as the mockup names it (Issue 5 design, decision 17): Key for a
+   secret, Box for a package, Code for a code pattern. Fluent draws an icon aria-hidden, even with a Title, so it is given
+   aria-hidden="false" with the role and the label, which an image a screen reader should name needs. Its colour is Fluent's
+   muted foreground, which the icon takes by token and not by hex. *@
+<FluentIcon Value="@IconFor(Type)" Color="Color.Custom" CustomColor="var(--colorNeutralForeground3)" aria-hidden="false" role="img" aria-label="@Label(Type)" />
+
+@code {
+    [Parameter, EditorRequired]
+    public ScannerType Type { get; set; }
+
+    // The type's name as the page writes it, here and on the Type chips: "Secret", "Package" and "Code pattern"
+    internal static string Label(ScannerType type)
+    {
+        return type switch
+        {
+            ScannerType.Secret => "Secret",
+            ScannerType.Package => "Package",
+            _ => "Code pattern"
+        };
+    }
+
+    // The Type chips draw the same icon, as decoration beside their own text
+    internal static Icon IconFor(ScannerType type)
+    {
+        return type switch
+        {
+            ScannerType.Secret => new Icons.Regular.Size16.Key(),
+            ScannerType.Package => new Icons.Regular.Size16.Box(),
+            _ => new Icons.Regular.Size16.Code()
+        };
+    }
+}

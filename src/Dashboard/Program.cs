@@ -28,6 +28,14 @@ namespace Dashboard
         // Time, level, class name, message, as the scanner's and the enqueuer's
         private const string ConsoleOutputTemplate = "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}";
 
+        // The largest message a circuit accepts. A page view's persisted state, such as the Findings page's 50 rows, goes back
+        // to the server in the message that starts the circuit, and SignalR closes a connection whose message is over its
+        // limit, 32 KB by default: a page of findings is about 43 KB once protected and encoded, so with the default the
+        // Findings page's circuit closed as it started and nothing on the page worked. 512 KB holds a page of the largest
+        // findings the database can give, about 290 KB, and the app has 5 to 10 users on their own network (Issue 5 design,
+        // decision 30).
+        internal const int MaximumCircuitMessageBytes = 512 * 1024;
+
         // The return value is the process exit code (see ExitCodes)
         public static async Task<int> Main(string[] args)
         {
@@ -203,7 +211,8 @@ namespace Dashboard
 
             // Blazor Server: every page is interactive over the user's SignalR circuit (Issue 1 design, decision 4)
             builder.Services.AddRazorComponents()
-                .AddInteractiveServerComponents();
+                .AddInteractiveServerComponents()
+                .AddHubOptions(options => options.MaximumReceiveMessageSize = MaximumCircuitMessageBytes);
 
             // Fluent UI Blazor's services, such as dialogs and message bars (Issue 1 design, decision 5; DASH-ADR-002)
             builder.Services.AddFluentUIComponents();

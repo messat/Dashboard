@@ -32,6 +32,40 @@ namespace Dashboard.Tests.Data
             };
         }
 
+        // A finding as the Findings page's grid reads it, of the sample repository with this Id: the same code-pattern finding
+        // of rule CP001, first seen by the 02:00 scan on 2026-10-12 and last seen by the one on 2026-10-14, so at
+        // 2026-10-15 12:00 it was seen "1 d ago". The times are of Unspecified kind, as SQL Server gives a datetime2 back.
+        // A test changes what it cares about with "with".
+        public static FindingRow Row(int id, int repositoryId, Severity severity = Severity.High, FindingState state = FindingState.Open)
+        {
+            Repository repository = SampleRepositories.WithId(repositoryId);
+            return new FindingRow(
+                id,
+                repository.Id,
+                repository.AzureDevOpsId,
+                repository.ProjectName,
+                repository.Name,
+                severity,
+                ScannerType.CodePattern,
+                "CP001",
+                "Data/UserRepository.cs",
+                12,
+                null,
+                null,
+                null,
+                new DateTime(2026, 10, 12, 2, 0, 0, DateTimeKind.Unspecified),
+                new DateTime(2026, 10, 14, 2, 0, 0, DateTimeKind.Unspecified),
+                state,
+                null);
+        }
+
+        // One page holding these rows, all of the findings that match, out of totalCount findings in all. A test that needs
+        // more matching findings than the page holds builds the page itself.
+        public static FindingPage PageOf(int totalCount, params FindingRow[] rows)
+        {
+            return new FindingPage(rows, rows.Length, totalCount);
+        }
+
         // Saved through the model, as the other data tests arrange theirs (Issue 1 design, decision 8): the app itself never saves here
         public static void Insert(SqliteTestDatabase database, params Finding[] findings)
         {

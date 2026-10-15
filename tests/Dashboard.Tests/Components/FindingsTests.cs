@@ -1,0 +1,1586 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using AngleSharp.Dom;
+using Bunit;
+using Bunit.TestDoubles;
+using Dashboard.Components.Pages;
+using Dashboard.Data;
+using Dashboard.Tests.Data;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Time.Testing;
+using Microsoft.FluentUI.AspNetCore.Components;
+using NUnit.Framework;
+
+namespace Dashboard.Tests.Components
+{
+    // The Findings page (#126): its states, each column, the filters and the URL that holds them, the paging and the re-read
+    // every 10 seconds on a fake clock (Issue 5 design, decisions 14 to 21, 23 to 33; Issue 5 plan, Review Focus 1). As
+    // Scan activity's, the page takes its filters from the query string, which bUnit supplies only from the address it
+    // navigated to, so each test opens the page at an address, as the nav or a link would. The grid's button column
+    // arrives with Task 8, so the grid here has seven columns.
+    [TestFixture]
+    public class FindingsTests
+    {
+        // One day after the sample finding's last scan, so it was last seen "1 d ago"
+        private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 10, 15, 12, 0, 0, TimeSpan.Zero);
+
+        private const string ReadFailedText = "Can't read the scan database right now. The error is in the log. Trying again every 10 seconds.";
+
+        private static readonly string[] Columns = { "Severity", "Finding", "Repository", "Location", "First seen", "Last seen", "Status" };
+
+        [Test]
+        public void Render_ShowsTheHeaderAndFilters()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(1, SampleFindings.Row(40, 4))), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(page.Find("h1").TextContent, Is.EqualTo("Findings"));
+                    Assert.That(page.Find(".subtitle").TextContent, Is.EqualTo("Triage what the scanner found. Filters live in the URL, so any view here can be shared as a link."));
+                    Assert.That(page.Find("fluent-dropdown").GetAttribute("aria-label"), Is.EqualTo("Repository"));
+                    // Fluent names the dropdown's own button from the placeholder when there is no field label
+                    Assert.That(page.Find("fluent-dropdown").GetAttribute("placeholder"), Is.EqualTo("Repository"));
+                    Assert.That(Options(page), Is.EqualTo(new[]
+                    {
+                        "All repositories",
+                        "DynamicsWorkbench · Kudos Wall",
+                        "Kudos-Wall · Kudos Wall",
+                        "Power Platform ALM · Kudos Wall",
+                        "ProblemApp · Kudos Wall",
+                        "victim-repo · Kudos Wall · 36c582af",
+                        "victim-repo · Kudos Wall · a94e21f6"
+                    }));
+                    Assert.That(SelectedOption(page), Is.EqualTo("All repositories"));
+
+                    Assert.That(page.Find(".severity-chips").GetAttribute("role"), Is.EqualTo("group"));
+                    Assert.That(page.Find(".severity-chips").GetAttribute("aria-label"), Is.EqualTo("Severity"));
+                    Assert.That(SeverityChips(page).Select(TextOf), Is.EqualTo(new[] { "Critical", "High", "Medium", "Low" }));
+                    Assert.That(SeverityChips(page).Select(chip => chip.QuerySelector(".dot")?.ClassName), Is.EqualTo(new[] { "dot severity-critical", "dot severity-high", "dot severity-medium", "dot severity-low" }));
+                    Assert.That(Pressed(SeverityChips(page)), Is.Empty);
+
+                    Assert.That(page.Find(".type-chips").GetAttribute("role"), Is.EqualTo("group"));
+                    Assert.That(page.Find(".type-chips").GetAttribute("aria-label"), Is.EqualTo("Type"));
+                    Assert.That(TypeChips(page).Select(TextOf), Is.EqualTo(new[] { "Secret", "Package", "Code pattern" }));
+                    Assert.That(Pressed(TypeChips(page)), Is.Empty);
+
+                    Assert.That(page.Find(".status-buttons").GetAttribute("role"), Is.EqualTo("group"));
+                    Assert.That(page.Find(".status-buttons").GetAttribute("aria-label"), Is.EqualTo("Status"));
+                    Assert.That(StatusButtons(page).Select(TextOf), Is.EqualTo(new[] { "Open", "Suppressed", "Resolved", "All" }));
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { "Open" }));
+
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("aria-label"), Is.EqualTo("Search file path or rule name"));
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("placeholder"), Is.EqualTo("Search file path or rule name"));
+                    // The search is capped at 200 characters, as the URL's is (Task 5 ruling 3)
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("maxlength"), Is.EqualTo("200"));
+                    Assert.That(page.FindAll(".toolbar a"), Is.Empty, "Clear filters is shown at the defaults");
+                }
+            }
+        }
+
+        // FindingsLoading.dc.html: the header row stays, with six skeleton rows under it, the filters disabled and no data
+        // (decision 31)
+        [Test]
+        public void Render_WhileReading_ShowsTheSkeletonGrid()
+        {
+            TaskCompletionSource<FindingPage> read = new TaskCompletionSource<FindingPage>();
+            using (BunitContext context = PageContext(new FakeFindingQueries(() => read.Task), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(page.Find(".count").TextContent, Is.EqualTo("Reading the scan database"));
+                    Assert.That(page.FindAll("thead th").Select(TextOf), Is.EqualTo(Columns));
+                    Assert.That(Rows(page), Has.Count.EqualTo(6));
+                    Assert.That(Rows(page), Has.All.Matches<IElement>(row => row.QuerySelectorAll("td").Length == 7
+                        && row.QuerySelectorAll("td").All(cell => cell.QuerySelector(".fluent-skeleton") is not null && TextOf(cell).Length == 0)));
+                    Assert.That(page.FindAll("fluent-badge, a, .name"), Is.Empty);
+                    Assert.That(page.Find(".grid").GetAttribute("aria-busy"), Is.EqualTo("true"));
+                    Assert.That(page.Find("fluent-dropdown").HasAttribute("disabled"), Is.True);
+                    Assert.That(SeverityChips(page).Concat(TypeChips(page)).Concat(StatusButtons(page)), Has.All.Matches<IElement>(chip => chip.HasAttribute("disabled")));
+                    Assert.That(page.Find("fluent-text-input").HasAttribute("disabled"), Is.True);
+                }
+
+                read.SetResult(SampleFindings.PageOf(0));
+            }
+        }
+
+        // FindingsEmpty.dc.html: no findings at all, or none open with the default filters (decision 32). The number is the
+        // repository list's, and the two status words link to their own status.
+        [TestCase(1, 0, "1 scanned repository", "0 findings")]
+        [TestCase(1, 5, "1 scanned repository", "0 findings, filtered from 5")]
+        [TestCase(7, 57, "7 scanned repositories", "0 findings, filtered from 57")]
+        public void Render_WithNoOpenFindings_SaysSo(int repositories, int total, string scanned, string count)
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(new FindingPage(Array.Empty<FindingRow>(), 0, total));
+            queries.Repositories = RepositoryOptions(repositories);
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                page.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(page.Find(".panel h2").TextContent, Is.EqualTo("No open findings"));
+                        Assert.That(TextOf(page.Find(".panel p")), Is.EqualTo($"Nothing is open across the {scanned}. Anything the next scan finds appears here; Suppressed and Resolved findings are kept under their own status."));
+                        Assert.That(page.FindAll(".panel a").Select(link => (TextOf(link), link.GetAttribute("href"))), Is.EqualTo(new[]
+                        {
+                            ("Suppressed", "/findings?status=Suppressed"),
+                            ("Resolved", "/findings?status=Resolved")
+                        }));
+                        Assert.That(page.FindAll(".panel svg"), Is.Not.Empty);
+                        Assert.That(page.FindAll("table"), Is.Empty);
+                        Assert.That(page.Find(".count").TextContent, Is.EqualTo(count));
+                        Assert.That(page.Find("fluent-dropdown").HasAttribute("disabled"), Is.False);
+                    }
+                });
+            }
+        }
+
+        // No findings at all, whatever the filters: nothing is "filtered out" of an empty database, as Scan activity's "No
+        // scans yet" (decision 32)
+        [Test]
+        public void Render_FilteredWithNoFindingsAtAll_SaysNoOpenFindings()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(0)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings?severity=Critical&status=Resolved");
+
+                page.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(page.Find(".panel h2").TextContent, Is.EqualTo("No open findings"));
+                        Assert.That(page.Find(".count").TextContent, Is.EqualTo("0 findings"));
+                    }
+                });
+            }
+        }
+
+        // FindingsEmptyFiltered.dc.html: findings exist but none match, so the page says so, with the way back (decision 32)
+        [Test]
+        public void Render_WhenNoneMatch_SaysSoWithClearFilters()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(new FindingPage(Array.Empty<FindingRow>(), 0, 41)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings?severity=Critical");
+
+                page.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(page.Find(".panel h2").TextContent, Is.EqualTo("No findings match these filters"));
+                        Assert.That(page.Find(".panel a").TextContent, Is.EqualTo("Clear filters"));
+                        Assert.That(page.Find(".panel a").GetAttribute("href"), Is.EqualTo("/findings"));
+                        Assert.That(page.FindAll(".panel a"), Has.Count.EqualTo(1));
+                        Assert.That(TextOf(page), Does.Not.Contain("No open findings"));
+                        Assert.That(page.FindAll("table"), Is.Empty);
+                        Assert.That(page.Find(".count").TextContent, Is.EqualTo("0 findings, filtered from 41"));
+                    }
+                });
+            }
+        }
+
+        // Open with nothing else set is the default, so an Open view with none open is "No open findings", and any other
+        // view with none matching is "No findings match": here the same empty answer under each (decision 32)
+        [TestCase("/findings?status=Suppressed", "No findings match these filters")]
+        [TestCase("/findings?status=All", "No findings match these filters")]
+        [TestCase("/findings?q=appsettings", "No findings match these filters")]
+        [TestCase("/findings?repo=3", "No findings match these filters")]
+        [TestCase("/findings?type=Secret", "No findings match these filters")]
+        [TestCase("/findings?status=Open", "No open findings")]
+        [TestCase("/findings?status=Nope", "No open findings")]
+        public void Render_WithNoMatches_ChoosesTheEmptyStateByTheFilters(string address, string heading)
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(new FindingPage(Array.Empty<FindingRow>(), 0, 41)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, address);
+
+                page.WaitForAssertion(() => Assert.That(page.Find(".panel h2").TextContent, Is.EqualTo(heading)));
+            }
+        }
+
+        [Test]
+        public void Render_WhenTheReadFails_ShowsTheErrorAndLogsOnce()
+        {
+            InvalidOperationException failure = new InvalidOperationException("The database went away");
+            using (BunitContext context = PageContext(new FakeFindingQueries(() => throw failure), out _, out FakeLogger<Findings> logger, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                page.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(TextOf(page.Find("fluent-message-bar")), Does.Contain(ReadFailedText));
+                        Assert.That(page.Find("fluent-message-bar").GetAttribute("intent"), Is.EqualTo("error"));
+                        Assert.That(page.FindAll("table"), Is.Empty);
+                        Assert.That(page.FindAll(".count"), Is.Empty);
+                        Assert.That(logger.Collector.Count, Is.EqualTo(1));
+                        Assert.That(logger.LatestRecord.Level, Is.EqualTo(LogLevel.Error));
+                        Assert.That(logger.LatestRecord.Message, Is.EqualTo("Could not read the scan database for the Findings page"));
+                        Assert.That(logger.LatestRecord.Exception, Is.SameAs(failure));
+                    }
+                });
+            }
+        }
+
+        // The repository list is part of each read, so its failure is the read's (decision 33)
+        [Test]
+        public void Render_WhenTheRepositoryListFails_ShowsTheError()
+        {
+            InvalidOperationException failure = new InvalidOperationException("The database went away");
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(1, SampleFindings.Row(40, 4)));
+            queries.RepositoriesFailure = failure;
+            using (BunitContext context = PageContext(queries, out _, out FakeLogger<Findings> logger, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                page.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(TextOf(page.Find("fluent-message-bar")), Does.Contain(ReadFailedText));
+                        Assert.That(page.FindAll("table"), Is.Empty);
+                        Assert.That(queries.ListCalls, Is.Zero);
+                        Assert.That(logger.Collector.Count, Is.EqualTo(1));
+                        Assert.That(logger.LatestRecord.Exception, Is.SameAs(failure));
+                    }
+                });
+            }
+        }
+
+        // Times come back from SQL Server with DateTimeKind.Unspecified, as these do (decisions 19 and 20)
+        [Test]
+        public void Render_ShowsEachColumn()
+        {
+            FindingRow row = SampleFindings.Row(40, 3);
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(41, row)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                IElement[] cells = Rows(page).Single().QuerySelectorAll("td").ToArray();
+                IElement link = cells[1].QuerySelector("a")!;
+                IElement name = cells[2].QuerySelector(".name")!;
+                IElement location = cells[3].QuerySelector("span.location")!;
+                IElement first = cells[4].QuerySelector(".time")!;
+                IElement last = cells[5].QuerySelector(".time")!;
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(page.FindAll("thead th").Select(TextOf), Is.EqualTo(Columns));
+                    Assert.That(cells, Has.Length.EqualTo(7));
+
+                    Assert.That(TextOf(cells[0].QuerySelector("fluent-badge")!), Is.EqualTo("High"));
+                    Assert.That(cells[0].QuerySelector("fluent-badge")?.ClassName, Is.EqualTo("severity-high"));
+
+                    Assert.That(link.GetAttribute("href"), Is.EqualTo("/findings/40"));
+                    Assert.That(TextOf(link), Is.EqualTo("SQL built from strings"));
+                    Assert.That(link.QuerySelector("[role='img']")?.GetAttribute("aria-label"), Is.EqualTo("Code pattern"));
+
+                    Assert.That(name.TextContent, Is.EqualTo("Kudos-Wall"));
+                    Assert.That(cells[2].QuerySelector(".project")?.TextContent, Is.EqualTo("Kudos Wall"));
+                    Assert.That(TooltipOf(page, name), Is.EqualTo("Azure DevOps ID 7404a173-665e-4ed1-847b-2bc04757ec6d"));
+
+                    Assert.That(location.QuerySelector("bdi")?.TextContent, Is.EqualTo("Data/UserRepository.cs:12"));
+                    Assert.That(TooltipOf(page, location), Is.EqualTo("Data/UserRepository.cs:12"));
+
+                    Assert.That(first.TextContent, Is.EqualTo("12 Oct"));
+                    Assert.That(TooltipOf(page, first), Is.EqualTo("2026-10-12 02:00 UTC"));
+                    Assert.That(last.TextContent, Is.EqualTo("1 d ago"));
+                    Assert.That(TooltipOf(page, last), Is.EqualTo("2026-10-14 02:00 UTC"));
+
+                    Assert.That(TextOf(cells[6].QuerySelector("fluent-badge")!), Is.EqualTo("Open"));
+                    Assert.That(cells[6].QuerySelector("fluent-badge")?.ClassName, Is.EqualTo("finding-open"));
+                }
+            }
+        }
+
+        // Every severity has its own badge, worst first as the query orders them
+        [Test]
+        public void Render_ShowsEachSeveritysBadge()
+        {
+            FindingRow[] rows =
+            {
+                SampleFindings.Row(4, 4, Severity.Critical),
+                SampleFindings.Row(3, 4, Severity.High),
+                SampleFindings.Row(2, 4, Severity.Medium),
+                SampleFindings.Row(1, 4, Severity.Low)
+            };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(4, rows)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 4);
+
+                IElement[] badges = Rows(page).Select(row => row.QuerySelectorAll("td")[0].QuerySelector("fluent-badge")!).ToArray();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(badges.Select(TextOf), Is.EqualTo(new[] { "Critical", "High", "Medium", "Low" }));
+                    Assert.That(badges.Select(badge => badge.ClassName), Is.EqualTo(new[] { "severity-critical", "severity-high", "severity-medium", "severity-low" }));
+                }
+            }
+        }
+
+        // A secret and a package get their own icon and label; the location of a package finding is its project file, with
+        // no line (decisions 17 and 19)
+        [Test]
+        public void Render_ASecretAndAPackage_HaveTheirOwnIconAndLocation()
+        {
+            FindingRow secret = SampleFindings.Row(2, 4, Severity.Critical) with
+            {
+                ScannerType = ScannerType.Secret,
+                RuleId = "SEC001",
+                FilePath = "src/Victim.App/appsettings.json",
+                LineNumber = 14
+            };
+            FindingRow package = SampleFindings.Row(1, 4, Severity.High) with
+            {
+                ScannerType = ScannerType.Package,
+                RuleId = "PKG002",
+                FilePath = "src/Victim.App/Victim.App.csproj",
+                LineNumber = null,
+                PackageName = "Newtonsoft.Json",
+                PackageVersion = "12.0.1"
+            };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(2, secret, package)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 2);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(Rows(page).Select(row => row.QuerySelector("a [role='img']")!.GetAttribute("aria-label")), Is.EqualTo(new[] { "Secret", "Package" }));
+                    Assert.That(Rows(page).Select(row => TextOf(row.QuerySelector("a")!)), Is.EqualTo(new[] { "Private key", "Newtonsoft.Json 12.0.1 · Deprecated package" }));
+                    Assert.That(Rows(page).Select(row => row.QuerySelector("span.location")!.TextContent), Is.EqualTo(new[] { "src/Victim.App/appsettings.json:14", "src/Victim.App/Victim.App.csproj" }));
+                }
+            }
+        }
+
+        // A package finding is named by its package and version, then the advisory's ID, the part after the dot muted
+        // (decision 14)
+        [Test]
+        public void Render_APackageRow_NamesThePackageAndAdvisory()
+        {
+            FindingRow vulnerable = SampleFindings.Row(41, 3, Severity.Critical) with
+            {
+                ScannerType = ScannerType.Package,
+                RuleId = "PKG001",
+                FilePath = "src/Victim.App/Victim.App.csproj",
+                LineNumber = null,
+                PackageName = "System.Text.Json",
+                PackageVersion = "8.0.3",
+                AdvisoryUrl = "https://github.com/advisories/GHSA-hh2w-p6rv-4g7w"
+            };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(1, vulnerable)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                IElement link = Rows(page).Single().QuerySelector("a")!;
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(link), Is.EqualTo("System.Text.Json 8.0.3 · GHSA-hh2w-p6rv-4g7w"));
+                    Assert.That(TextOf(link.QuerySelector(".finding-detail")!), Is.EqualTo("· GHSA-hh2w-p6rv-4g7w"));
+                    Assert.That(link.GetAttribute("href"), Is.EqualTo("/findings/41"));
+                }
+            }
+        }
+
+        // RepoScanner writes one finding per advisory, so a package version with two has two rows that only the advisory
+        // tells apart (decision 14)
+        [Test]
+        public void Render_TwoAdvisoriesOnOneVersion_AreToldApart()
+        {
+            FindingRow first = SampleFindings.Row(42, 3, Severity.High) with
+            {
+                ScannerType = ScannerType.Package,
+                RuleId = "PKG001",
+                FilePath = "src/Victim.App/Victim.App.csproj",
+                LineNumber = null,
+                PackageName = "System.Text.Json",
+                PackageVersion = "8.0.3",
+                AdvisoryUrl = "https://github.com/advisories/GHSA-hh2w-p6rv-4g7w"
+            };
+            FindingRow second = first with { Id = 41, AdvisoryUrl = "https://github.com/advisories/GHSA-8g4q-xg66-9fp4" };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(2, first, second)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 2);
+
+                Assert.That(Rows(page).Select(row => TextOf(row.QuerySelector("a")!)), Is.EqualTo(new[]
+                {
+                    "System.Text.Json 8.0.3 · GHSA-hh2w-p6rv-4g7w",
+                    "System.Text.Json 8.0.3 · GHSA-8g4q-xg66-9fp4"
+                }));
+            }
+        }
+
+        // A false positive whose date has passed is Open (decision 9): the row says Open, whatever date it still holds
+        [Test]
+        public void Render_AnExpiredFalsePositive_ShowsOpen()
+        {
+            FindingRow expired = SampleFindings.Row(40, 3) with { SuppressedUntilUtc = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Unspecified) };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(1, expired)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                IElement badge = Rows(page).Single().QuerySelectorAll("td")[6].QuerySelector("fluent-badge")!;
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(badge), Is.EqualTo("Open"));
+                    Assert.That(badge.ClassName, Is.EqualTo("finding-open"));
+                }
+            }
+        }
+
+        // The other two states, and a Suppressed one with and without its date (decision 21)
+        [Test]
+        public void Render_SuppressedAndResolvedRows_ShowTheirStatus()
+        {
+            FindingRow[] rows =
+            {
+                SampleFindings.Row(4, 4, Severity.High, FindingState.Suppressed) with { SuppressedUntilUtc = new DateTime(2026, 11, 12, 0, 0, 0, DateTimeKind.Unspecified) },
+                SampleFindings.Row(3, 4, Severity.High, FindingState.Suppressed),
+                SampleFindings.Row(2, 4, Severity.High, FindingState.Resolved)
+            };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(3, rows)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=All", 3);
+
+                IElement[] badges = Rows(page).Select(row => row.QuerySelectorAll("td")[6].QuerySelector("fluent-badge")!).ToArray();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(badges.Select(TextOf), Is.EqualTo(new[] { "Suppressed · until 12 Nov", "Suppressed", "Resolved" }));
+                    Assert.That(badges.Select(badge => badge.ClassName), Is.EqualTo(new[] { "finding-suppressed", "finding-suppressed", "finding-resolved" }));
+                }
+            }
+        }
+
+        // The project alone cannot tell the two victim-repo rows in Kudos Wall apart, so their ids' first 8 characters follow
+        // it (decision 18)
+        [Test]
+        public void Render_TwinRepositories_ShowTheIdsStart()
+        {
+            FindingPage findings = SampleFindings.PageOf(3, SampleFindings.Row(13, 1), SampleFindings.Row(12, 6), SampleFindings.Row(11, 4));
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(findings), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 3);
+
+                IReadOnlyDictionary<string, string> projectLines = ProjectLines(page);
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(projectLines["Azure DevOps ID 36c582af-93e3-1074-ddb1-59e2d924a496"], Is.EqualTo("Kudos Wall · 36c582af"));
+                    Assert.That(projectLines["Azure DevOps ID a94e21f6-edd0-4fa7-be1e-100495de6249"], Is.EqualTo("Kudos Wall · a94e21f6"));
+                    Assert.That(projectLines["Azure DevOps ID a10aaa4b-2a48-403e-81dd-8724f07b3f85"], Is.EqualTo("Kudos Wall"));
+                }
+            }
+        }
+
+        // The twins come from the repository list, not from the page of findings, so the rule holds when the other twin has
+        // no finding here (decision 18)
+        [Test]
+        public void Render_ATwinWhoseOtherHasNoFindingHere_StillShowsTheIdsStart()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(1, SampleFindings.Row(13, 1))), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                Assert.That(ProjectLines(page)["Azure DevOps ID a94e21f6-edd0-4fa7-be1e-100495de6249"], Is.EqualTo("Kudos Wall · a94e21f6"));
+            }
+        }
+
+        // First seen is a date, and it carries the year when it is not this year's (decision 20)
+        [Test]
+        public void Render_FirstSeenInAnotherYear_ShowsTheYear()
+        {
+            FindingRow old = SampleFindings.Row(40, 3) with { FirstSeenUtc = new DateTime(2025, 9, 24, 2, 3, 0, DateTimeKind.Unspecified) };
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(1, old)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                IElement first = Rows(page).Single().QuerySelectorAll("td")[4].QuerySelector(".time")!;
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first.TextContent, Is.EqualTo("24 Sep 2025"));
+                    Assert.That(TooltipOf(page, first), Is.EqualTo("2025-09-24 02:03 UTC"));
+                }
+            }
+        }
+
+        // A click anywhere on a row opens the finding (decision 23)
+        [Test]
+        public void RowClick_OpensTheFinding()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(2, SampleFindings.Row(41, 3), SampleFindings.Row(40, 3))), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 2);
+
+                Rows(page)[1].Click();
+
+                Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo("http://localhost/findings/40"));
+            }
+        }
+
+        // The Finding cell's link leaves the row's click to the browser: a click on it must not also run the row's, which would
+        // open the finding in this tab as well as in the new one a Ctrl-click opens (decision 23)
+        [Test]
+        public void FindingLink_Click_DoesNotAlsoRunTheRowsClick()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(1, SampleFindings.Row(40, 3))), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+                string before = context.Services.GetRequiredService<NavigationManager>().Uri;
+
+                Rows(page).Single().QuerySelector("a")!.Click();
+
+                Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
+            }
+        }
+
+        // The loading grid's placeholder rows are not findings, so clicking one opens nothing
+        [Test]
+        public void RowClick_OnAPlaceholderRow_OpensNothing()
+        {
+            TaskCompletionSource<FindingPage> read = new TaskCompletionSource<FindingPage>();
+            using (BunitContext context = PageContext(new FakeFindingQueries(() => read.Task), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+                string before = context.Services.GetRequiredService<NavigationManager>().Uri;
+
+                Rows(page)[0].Click();
+
+                Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
+                read.SetResult(SampleFindings.PageOf(0));
+            }
+        }
+
+        // Beside the filters, the noun following the matching count; with fewer matching than exist, "filtered from" the
+        // total, which counts every state (decision 28)
+        [TestCase(41, 41, "41 findings")]
+        [TestCase(1, 1, "1 finding")]
+        [TestCase(25, 41, "25 findings, filtered from 41")]
+        [TestCase(1, 41, "1 finding, filtered from 41")]
+        public void Render_Counts(int matching, int total, string expected)
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(new FindingPage(Rows(Math.Min(matching, 50)), matching, total)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", Math.Min(matching, 50));
+
+                Assert.That(page.Find(".count").TextContent, Is.EqualTo(expected));
+            }
+        }
+
+        // A shared link opens on its filters: the repository by its Repositories.Id, severities and types by name sent in
+        // the enum's order, the status and the search (decision 27)
+        [Test]
+        public void Open_WithAQuery_ReadsWithItsFilter()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 3)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?repo=3&severity=Critical&severity=High&type=Secret&status=Suppressed&q=appsettings", 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.EqualTo(3));
+                    Assert.That(queries.LastFilter?.Severities, Is.EqualTo(new[] { Severity.High, Severity.Critical }));
+                    Assert.That(queries.LastFilter?.Types, Is.EqualTo(new[] { ScannerType.Secret }));
+                    Assert.That(queries.LastFilter?.State, Is.EqualTo(FindingState.Suppressed));
+                    Assert.That(queries.LastFilter?.Search, Is.EqualTo("appsettings"));
+                    Assert.That(queries.LastSkip, Is.Zero);
+                    Assert.That(queries.LastTake, Is.EqualTo(Findings.PageSize));
+                    Assert.That(SelectedOption(page), Is.EqualTo("Kudos-Wall · Kudos Wall"));
+                    Assert.That(Pressed(SeverityChips(page)), Is.EqualTo(new[] { "Critical", "High" }));
+                    Assert.That(Pressed(TypeChips(page)), Is.EqualTo(new[] { "Secret" }));
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { "Suppressed" }));
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("value"), Is.EqualTo("appsettings"));
+                    Assert.That(page.FindAll(".toolbar a"), Has.Count.EqualTo(1));
+                    Assert.That(queries.ListCalls, Is.EqualTo(1));
+                }
+            }
+        }
+
+        // A hand-edited or stale URL, which must not throw (Issue 5 plan, Review Focus 1): repo is a negative number, read
+        // as a string so Blazor does not throw, and is no Id; "1" is not a severity name, though Enum.TryParse would take it
+        // for Medium; names are read ignoring case; an unknown type is left out; the first known status wins, ignoring
+        // case; and "%" is a search as itself
+        [Test]
+        public void Open_WithAMalformedQuery_KeepsWhatItCanRead()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?repo=-3&severity=1&severity=high&type=Nope&status=all&status=Open&q=%25", 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.Null);
+                    Assert.That(queries.LastFilter?.Severities, Is.EqualTo(new[] { Severity.High }));
+                    Assert.That(queries.LastFilter?.Types, Is.Empty);
+                    Assert.That(queries.LastFilter?.State, Is.Null);
+                    Assert.That(queries.LastFilter?.Search, Is.EqualTo("%"));
+                    Assert.That(SelectedOption(page), Is.EqualTo("All repositories"));
+                    Assert.That(Pressed(SeverityChips(page)), Is.EqualTo(new[] { "High" }));
+                    Assert.That(Pressed(TypeChips(page)), Is.Empty);
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { "All" }));
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("value"), Is.EqualTo("%"));
+                }
+            }
+        }
+
+        // The first known status in URL order wins, ignoring case, and none known means Open (Task 5 ruling 1)
+        [TestCase("status=Resolved&status=Suppressed", FindingState.Resolved)]
+        [TestCase("status=Nope&status=suppressed&status=All", FindingState.Suppressed)]
+        [TestCase("status=1&status=Resolved", FindingState.Resolved)]
+        [TestCase("status=Nope", FindingState.Open)]
+        [TestCase("status=", FindingState.Open)]
+        [TestCase("status=0", FindingState.Open)]
+        public void Open_WithSeveralStatuses_TakesTheFirstKnownOne(string query, FindingState expected)
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?" + query, 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.State, Is.EqualTo(expected));
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { expected.ToString() }));
+                }
+            }
+        }
+
+        // The search is capped at 200 characters: a longer q is trimmed, then cut to its first 200 characters before the
+        // read, as the box's own limit would have (Task 5 ruling 3)
+        [Test]
+        public void Open_WithAQueryOver200Characters_CutsItToTheFirst200()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                string overlong = "%20%20" + new string('a', 150) + new string('b', 150) + "%20%20";
+
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?q=" + overlong, 1);
+
+                string expected = new string('a', 150) + new string('b', 50);
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.Search, Is.EqualTo(expected));
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("value"), Is.EqualTo(expected));
+                }
+            }
+        }
+
+        // Exactly 200 is kept whole, and the cut never splits an emoji, whose two halves are no text and would end the page
+        // when written back to the address (Task 5 ruling 3)
+        [Test]
+        public void Open_WithAQueryCutThroughAnEmoji_KeepsTheEmojiWhole()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                string cutThroughTheEmoji = new string('a', 199) + Uri.EscapeDataString("\U0001F600") + "tail";
+
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?q=" + cutThroughTheEmoji, 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.Search, Is.EqualTo(new string('a', 199)));
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                }
+            }
+        }
+
+        [Test]
+        public void Open_With200Characters_KeepsThemAll()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                WhenRead(context, "/findings?q=" + new string('a', 200), 1);
+
+                Assert.That(queries.LastFilter?.Search, Is.EqualTo(new string('a', 200)));
+            }
+        }
+
+        // A repository Id the scan database does not have is ignored, so every finding is read (decision 27)
+        [Test]
+        public void Open_WithAnUnknownRepository_ReadsAll()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(new FindingPage(Rows(14), 14, 14));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?repo=99", 14);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.Null);
+                    Assert.That(SelectedOption(page), Is.EqualTo("All repositories"));
+                    Assert.That(page.Find(".count").TextContent, Is.EqualTo("14 findings"));
+                }
+            }
+        }
+
+        // A repository chosen: read at once, and written to the URL in place of the last entry, so Back leaves the page; the
+        // URL coming back is the page's own filter, so it is not read twice (decision 27)
+        [Test]
+        public async Task Select_ARepository_ReadsAndWritesTheUrl()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 6)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                Choose(page, "victim-repo · Kudos Wall · 36c582af");
+                page.WaitForState(() => queries.ListCalls == 2);
+                await AfterQueuedWorkAsync(context);
+
+                NavigationHistory written = LastNavigation(context);
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.EqualTo(6));
+                    Assert.That(PathAndQuery(written), Is.EqualTo("/findings?repo=6"));
+                    Assert.That(written.Options.ReplaceHistoryEntry, Is.True);
+                    Assert.That(SelectedOption(page), Is.EqualTo("victim-repo · Kudos Wall · 36c582af"));
+                    Assert.That(page.FindAll(".toolbar a"), Has.Count.EqualTo(1));
+                    Assert.That(queries.ListCalls, Is.EqualTo(2));
+                }
+            }
+        }
+
+        // Each control writes its own key, severities and types in the enum's order whichever was pressed first, and every
+        // change goes back to the first page (decisions 27 and 29)
+        [Test]
+        public async Task Filters_Changed_WriteTheUrlInEnumOrderAndGoBackToPageOne()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(new FindingPage(Rows(50), 120, 120));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 50);
+                NextPage(page);
+                page.WaitForState(() => queries.ListCalls == 2 && PaginatorText(page) == "Page 2 of 3");
+
+                // Critical first, then High: the URL and the query have High before Critical, the enum's order
+                string[] urls = new string[6];
+                int calls = 2;
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == calls + 1 && PaginatorText(page) == "Page 1 of 3");
+                calls++;
+                await AfterQueuedWorkAsync(context);
+                urls[0] = PathAndQuery(LastNavigation(context));
+                IReadOnlyList<Severity>? afterCritical = queries.LastFilter?.Severities;
+                int skipAfterFirst = queries.LastSkip;
+
+                Press(SeverityChips(page), "High");
+                page.WaitForState(() => queries.ListCalls == calls + 1);
+                calls++;
+                await AfterQueuedWorkAsync(context);
+                urls[1] = PathAndQuery(LastNavigation(context));
+                IReadOnlyList<Severity>? afterHigh = queries.LastFilter?.Severities;
+
+                Press(TypeChips(page), "Package");
+                page.WaitForState(() => queries.ListCalls == calls + 1);
+                calls++;
+                await AfterQueuedWorkAsync(context);
+                urls[2] = PathAndQuery(LastNavigation(context));
+
+                Press(TypeChips(page), "Secret");
+                page.WaitForState(() => queries.ListCalls == calls + 1);
+                calls++;
+                await AfterQueuedWorkAsync(context);
+                urls[3] = PathAndQuery(LastNavigation(context));
+                IReadOnlyList<ScannerType>? types = queries.LastFilter?.Types;
+
+                Press(StatusButtons(page), "Resolved");
+                page.WaitForState(() => queries.ListCalls == calls + 1);
+                calls++;
+                await AfterQueuedWorkAsync(context);
+                urls[4] = PathAndQuery(LastNavigation(context));
+
+                Choose(page, "victim-repo · Kudos Wall · 36c582af");
+                page.WaitForState(() => queries.ListCalls == calls + 1);
+                await AfterQueuedWorkAsync(context);
+                urls[5] = PathAndQuery(LastNavigation(context));
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(afterCritical, Is.EqualTo(new[] { Severity.Critical }));
+                    Assert.That(skipAfterFirst, Is.Zero);
+                    Assert.That(afterHigh, Is.EqualTo(new[] { Severity.High, Severity.Critical }));
+                    Assert.That(types, Is.EqualTo(new[] { ScannerType.Secret, ScannerType.Package }));
+                    Assert.That(urls, Is.EqualTo(new[]
+                    {
+                        "/findings?severity=Critical",
+                        "/findings?severity=High&severity=Critical",
+                        "/findings?severity=High&severity=Critical&type=Package",
+                        "/findings?severity=High&severity=Critical&type=Secret&type=Package",
+                        "/findings?severity=High&severity=Critical&type=Secret&type=Package&status=Resolved",
+                        "/findings?severity=High&severity=Critical&type=Secret&type=Package&status=Resolved&repo=6"
+                    }));
+                    Assert.That(queries.LastFilter?.State, Is.EqualTo(FindingState.Resolved));
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.EqualTo(6));
+                    Assert.That(queries.LastSkip, Is.Zero);
+                    Assert.That(PaginatorText(page), Is.EqualTo("Page 1 of 3"));
+                }
+            }
+        }
+
+        [Test]
+        public async Task Chip_PressedAgain_Unpresses()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+                Press(TypeChips(page), "Package");
+                page.WaitForState(() => queries.ListCalls == 2);
+
+                Press(TypeChips(page), "Package");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.Types, Is.Empty);
+                    Assert.That(Pressed(TypeChips(page)), Is.Empty);
+                    Assert.That(PathAndQuery(LastNavigation(context)), Is.EqualTo("/findings"));
+                }
+            }
+        }
+
+        // Open is the default, so it is left out of the URL; the others are written by name, and All too, since it is not
+        // the default (decision 27)
+        [Test]
+        public async Task Status_Open_LeavesTheKeyOut()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=Suppressed", 1);
+
+                Press(StatusButtons(page), "All");
+                page.WaitForState(() => queries.ListCalls == 2);
+                await AfterQueuedWorkAsync(context);
+                string all = PathAndQuery(LastNavigation(context));
+                FindingState? allState = queries.LastFilter?.State;
+
+                Press(StatusButtons(page), "Open");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(all, Is.EqualTo("/findings?status=All"));
+                    Assert.That(allState, Is.Null);
+                    Assert.That(PathAndQuery(LastNavigation(context)), Is.EqualTo("/findings"));
+                    Assert.That(queries.LastFilter?.State, Is.EqualTo(FindingState.Open));
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { "Open" }));
+                }
+            }
+        }
+
+        // Fluent's toggle button flips its own Pressed on a click, and a status button pressed again changes no filter: the
+        // pressed one must stay pressed, with nothing read and nothing written
+        [Test]
+        public async Task Status_PressedAgain_StaysPressedAndReadsNothing()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?status=Resolved", 1);
+                int addressesBefore = context.Services.GetRequiredService<BunitNavigationManager>().History.Count;
+
+                Press(StatusButtons(page), "Resolved");
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { "Resolved" }));
+                    Assert.That(queries.ListCalls, Is.EqualTo(1));
+                    Assert.That(context.Services.GetRequiredService<BunitNavigationManager>().History, Has.Count.EqualTo(addressesBefore));
+                }
+            }
+        }
+
+        // Typed text is trimmed, read as the filter and written as q; text that is only spaces is no search and leaves q out
+        // (decisions 26 and 27)
+        [Test]
+        public async Task Search_Typed_IsTrimmedAndWrittenAsQ()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                Type(page, "  appsettings.json  ");
+                page.WaitForState(() => queries.ListCalls == 2);
+                await AfterQueuedWorkAsync(context);
+                string typed = PathAndQuery(LastNavigation(context));
+                string? searched = queries.LastFilter?.Search;
+
+                Type(page, "   ");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(searched, Is.EqualTo("appsettings.json"));
+                    Assert.That(typed, Is.EqualTo("/findings?q=appsettings.json"));
+                    Assert.That(queries.LastFilter?.Search, Is.Null);
+                    Assert.That(PathAndQuery(LastNavigation(context)), Is.EqualTo("/findings"));
+                }
+            }
+        }
+
+        // The box keeps what was typed. The search is read trimmed, but given back to the box trimmed, the space typed after
+        // "azure" would be taken off when the person paused, found against the real page on 2026-10-15: Fluent shows a value
+        // the page gives it that differs from the one the box holds, and the next letter then joined the two words.
+        [Test]
+        public async Task Search_TypedWithASpaceAtTheEnd_KeepsTheSpaceInTheBox()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                Type(page, "azure ");
+                page.WaitForState(() => queries.ListCalls == 2);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("value"), Is.EqualTo("azure "));
+                    Assert.That(queries.LastFilter?.Search, Is.EqualTo("azure"));
+                }
+            }
+        }
+
+        // A link that gives the box a search it does not hold replaces it; the one it holds, as typed, stays
+        [Test]
+        public void Navigate_ToAnotherSearch_ReplacesWhatTheBoxHolds()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?q=azure", 1);
+
+                context.Services.GetRequiredService<NavigationManager>().NavigateTo("/findings?q=private");
+                page.WaitForState(() => queries.ListCalls == 2);
+
+                Assert.That(page.Find("fluent-text-input").GetAttribute("value"), Is.EqualTo("private"));
+            }
+        }
+
+        // Typing a space after the text changes the search no more than the trimmed text does, so nothing is read again
+        [Test]
+        public async Task Search_TypedWithOnlyASpaceMore_ReadsNothing()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?q=appsettings", 1);
+
+                Type(page, "appsettings ");
+                await AfterQueuedWorkAsync(context);
+
+                Assert.That(queries.ListCalls, Is.EqualTo(1));
+            }
+        }
+
+        // Clear filters is the way back to the defaults, so it shows only away from them: a repository, a severity or type
+        // chip, a status other than Open, or a search (decision 25)
+        [TestCase("/findings", false)]
+        [TestCase("/findings?status=Open", false)]
+        [TestCase("/findings?repo=3", true)]
+        [TestCase("/findings?severity=Low", true)]
+        [TestCase("/findings?type=Package", true)]
+        [TestCase("/findings?status=Suppressed", true)]
+        [TestCase("/findings?status=All", true)]
+        [TestCase("/findings?q=appsettings", true)]
+        public void ClearFilters_ShownOnlyAwayFromTheDefaults(string address, bool shown)
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4))), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, address, 1);
+
+                IReadOnlyList<IElement> links = page.FindAll(".toolbar a").ToList();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(links, Has.Count.EqualTo(shown ? 1 : 0));
+                    Assert.That(links.Select(TextOf), Is.EqualTo(shown ? new[] { "Clear filters" } : Array.Empty<string>()));
+                    Assert.That(links.Select(link => link.GetAttribute("href")), Is.EqualTo(shown ? new[] { "/findings" } : Array.Empty<string>()));
+                }
+            }
+        }
+
+        // It follows the chips as they are pressed: shown once one is, gone once it is pressed off
+        [Test]
+        public void ClearFilters_FollowsTheFiltersAsTheyChange()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+                Assert.That(page.FindAll(".toolbar a"), Is.Empty);
+
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == 2);
+                int whilePressed = page.FindAll(".toolbar a").Count;
+
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == 3);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(whilePressed, Is.EqualTo(1));
+                    Assert.That(page.FindAll(".toolbar a"), Is.Empty);
+                }
+            }
+        }
+
+        // The nav item or Clear filters used while filtered: the same page gets a URL with no query, clears its filters,
+        // search box included, and reads again (Issue 4 plan, Review Focus 2)
+        [Test]
+        public void Navigate_ToTheBarePage_ClearsTheFiltersAndReads()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 3)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?repo=3&severity=High&type=Secret&status=Resolved&q=abc", 1);
+
+                context.Services.GetRequiredService<NavigationManager>().NavigateTo("/findings");
+                page.WaitForState(() => queries.ListCalls == 2 && Pressed(SeverityChips(page)).Count == 0);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.Null);
+                    Assert.That(queries.LastFilter?.Severities, Is.Empty);
+                    Assert.That(queries.LastFilter?.Types, Is.Empty);
+                    Assert.That(queries.LastFilter?.State, Is.EqualTo(FindingState.Open));
+                    Assert.That(queries.LastFilter?.Search, Is.Null);
+                    Assert.That(queries.LastSkip, Is.Zero);
+                    Assert.That(SelectedOption(page), Is.EqualTo("All repositories"));
+                    Assert.That(Pressed(TypeChips(page)), Is.Empty);
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { "Open" }));
+                    Assert.That(page.Find("fluent-text-input").GetAttribute("value") ?? string.Empty, Is.Empty);
+                    Assert.That(page.FindAll(".toolbar a"), Is.Empty);
+                }
+            }
+        }
+
+        // Filter clicks faster than the page's own address updates come back, as in a circuit: Critical, then Package, the
+        // first echo, then Resolved, and the other echoes. Each is the page's own write and is ignored, so all three stand
+        // and no echo is read (Issue 4a design, decisions 9 and 11).
+        [Test]
+        public async Task Filters_ClickedFasterThanTheirEchoes_AllStand()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            HeldNavigationManager navigation = new HeldNavigationManager("/findings");
+            using (BunitContext context = HeldPageContext(queries, navigation))
+            {
+                IRenderedComponent<Findings> page = context.Render<Findings>();
+                page.WaitForState(() => Rows(page).Count == 1 && page.FindAll(".fluent-skeleton").Count == 0);
+
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == 2);
+                Press(TypeChips(page), "Package");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                int readsBeforeResolved = queries.ListCalls;
+                Press(StatusButtons(page), "Resolved");
+                page.WaitForState(() => queries.ListCalls == readsBeforeResolved + 1);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(Pressed(SeverityChips(page)), Is.EqualTo(new[] { "Critical" }));
+                    Assert.That(Pressed(TypeChips(page)), Is.EqualTo(new[] { "Package" }));
+                    Assert.That(Pressed(StatusButtons(page)), Is.EqualTo(new[] { "Resolved" }));
+                    Assert.That(queries.LastFilter?.Severities, Is.EqualTo(new[] { Severity.Critical }));
+                    Assert.That(queries.LastFilter?.Types, Is.EqualTo(new[] { ScannerType.Package }));
+                    Assert.That(queries.LastFilter?.State, Is.EqualTo(FindingState.Resolved));
+                    Assert.That(new Uri(navigation.Uri).PathAndQuery, Is.EqualTo("/findings?severity=Critical&type=Package&status=Resolved"));
+                    Assert.That(navigation.Held, Is.Empty);
+                    // The first read and one for each click: no echo is read
+                    Assert.That(queries.ListCalls, Is.EqualTo(4));
+                }
+            }
+        }
+
+        // Fluent's paginator under the grid only when more than one page of findings matches (decision 29)
+        [Test]
+        public void Render_FiftyMatching_HasNoPaginator()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(new FindingPage(Rows(50), 50, 50)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 50);
+
+                Assert.That(page.FindAll(".fluent-paginator"), Is.Empty);
+            }
+        }
+
+        [Test]
+        public void Render_FiftyOneMatching_HasAPaginator()
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(new FindingPage(Rows(50), 51, 51)), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 50);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(page.FindAll(".fluent-paginator"), Has.Count.EqualTo(1));
+                    Assert.That(PaginatorText(page), Is.EqualTo("Page 1 of 2"));
+                }
+            }
+        }
+
+        // Each page is read on its own, 50 findings at a time, in SQL (decision 29)
+        [Test]
+        public void Page_Two_AsksForTheNextFifty()
+        {
+            FindingRow oldest = SampleFindings.Row(1, 2, Severity.Low);
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(50), 51, 51)),
+                () => Task.FromResult(new FindingPage(new[] { oldest }, 51, 51)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 50);
+
+                NextPage(page);
+                page.WaitForState(() => Rows(page).Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastSkip, Is.EqualTo(50));
+                    Assert.That(queries.LastTake, Is.EqualTo(50));
+                    Assert.That(Names(page), Is.EqualTo(new[] { "Power Platform ALM" }));
+                    Assert.That(PaginatorText(page), Is.EqualTo("Page 2 of 2"));
+                }
+            }
+        }
+
+        // A new finding should appear without a reload: the page reads again every 10 seconds, the same filter and the same
+        // page (decision 30)
+        [Test]
+        public void ReRead_AfterTenSeconds_ReadsAgainWithTheSameFilterAndPage()
+        {
+            FindingRow found = SampleFindings.Row(1, 4, Severity.Critical);
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(50), 51, 51)),
+                () => Task.FromResult(new FindingPage(new[] { SampleFindings.Row(2, 4) }, 51, 51)),
+                () => Task.FromResult(new FindingPage(new[] { found }, 51, 51)));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?repo=4&severity=Critical&severity=High&q=sql", 50);
+                NextPage(page);
+                page.WaitForState(() => Rows(page).Count == 1 && Badges(page).Single() == "High");
+
+                clock.Advance(TimeSpan.FromSeconds(9));
+                Assert.That(queries.ListCalls, Is.EqualTo(2));
+                clock.Advance(TimeSpan.FromSeconds(1));
+                page.WaitForState(() => Badges(page).SingleOrDefault() == "Critical");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.ListCalls, Is.EqualTo(3));
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.EqualTo(4));
+                    Assert.That(queries.LastFilter?.Severities, Is.EqualTo(new[] { Severity.High, Severity.Critical }));
+                    Assert.That(queries.LastFilter?.Search, Is.EqualTo("sql"));
+                    Assert.That(queries.LastSkip, Is.EqualTo(50));
+                    Assert.That(queries.LastTake, Is.EqualTo(50));
+                    Assert.That(PaginatorText(page), Is.EqualTo("Page 2 of 2"));
+                }
+            }
+        }
+
+        // Stale rows with a clear warning beat a blank page, and one outage is one Error line and one Information line when
+        // it reads again (decision 33)
+        [Test]
+        public void ReRead_WhenItFailsAndReadsAgain_KeepsTheRowsAndLogsEachOnce()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(3), 3, 3)),
+                () => throw new InvalidOperationException("The database went away"),
+                () => throw new InvalidOperationException("The database is still away"),
+                () => Task.FromResult(new FindingPage(Rows(3), 3, 3)));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out FakeLogger<Findings> logger, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 3);
+
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 1);
+                int rowsWhileFailing = Rows(page).Count;
+                string countWhileFailing = page.Find(".count").TextContent;
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => queries.ListCalls == 3);
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 0);
+
+                page.WaitForAssertion(() =>
+                {
+                    IReadOnlyList<FakeLogRecord> records = logger.Collector.GetSnapshot();
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(rowsWhileFailing, Is.EqualTo(3));
+                        Assert.That(countWhileFailing, Is.EqualTo("3 findings"));
+                        Assert.That(records.Select(record => record.Level), Is.EqualTo(new[] { LogLevel.Error, LogLevel.Information }));
+                        Assert.That(records[0].Message, Is.EqualTo("Could not read the scan database for the Findings page"));
+                        Assert.That(records[1].Message, Is.EqualTo("The Findings page can read the scan database again"));
+                        Assert.That(Rows(page), Has.Count.EqualTo(3));
+                    }
+                });
+            }
+        }
+
+        // A re-read's bar is the read-failed bar, with the same words, above the rows that stay
+        [Test]
+        public void ReRead_WhenItFails_ShowsTheErrorBarAboveTheRows()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(3), 3, 3)),
+                () => throw new InvalidOperationException("The database went away"));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 3);
+
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find("fluent-message-bar")), Does.Contain(ReadFailedText));
+                    Assert.That(page.Find("fluent-message-bar").GetAttribute("intent"), Is.EqualTo("error"));
+                    Assert.That(page.Markup.IndexOf("fluent-message-bar", StringComparison.Ordinal), Is.LessThan(page.Markup.IndexOf("<table", StringComparison.Ordinal)));
+                    Assert.That(Rows(page), Has.Count.EqualTo(3));
+                }
+            }
+        }
+
+        // Prerendering read and persisted the page and the repository list; the interactive render uses them, so a page view
+        // reads once (decision 30)
+        [Test]
+        public void Render_AfterPrerendering_UsesThePersistedPage()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(0));
+            using (BunitContext context = PageContext(queries, out _, out _, out BunitPersistentComponentState state))
+            {
+                state.Persist(Findings.PersistedStateKey, new Findings.PersistedState(new FindingPage(Rows(14), 14, 20), SampleScanRuns.Options(), ReadFailed: false));
+
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(Rows(page), Has.Count.EqualTo(14));
+                    Assert.That(page.Find(".count").TextContent, Is.EqualTo("14 findings, filtered from 20"));
+                    Assert.That(Options(page), Has.Count.EqualTo(7));
+                    Assert.That(queries.ListCalls, Is.Zero);
+                }
+            }
+        }
+
+        // The page restored from prerendering works its twins out from the restored repository list, as a read does
+        [Test]
+        public void Render_AfterPrerendering_ShowsTheTwinsProjectLines()
+        {
+            FindingPage findings = SampleFindings.PageOf(2, SampleFindings.Row(13, 1), SampleFindings.Row(12, 6));
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(0)), out _, out _, out BunitPersistentComponentState state))
+            {
+                state.Persist(Findings.PersistedStateKey, new Findings.PersistedState(findings, SampleScanRuns.Options(), ReadFailed: false));
+
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                IReadOnlyDictionary<string, string> projectLines = ProjectLines(page);
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(projectLines["Azure DevOps ID 36c582af-93e3-1074-ddb1-59e2d924a496"], Is.EqualTo("Kudos Wall · 36c582af"));
+                    Assert.That(projectLines["Azure DevOps ID a94e21f6-edd0-4fa7-be1e-100495de6249"], Is.EqualTo("Kudos Wall · a94e21f6"));
+                }
+            }
+        }
+
+        // A failure found while prerendering is shown and already logged; the timer tries again (decision 33)
+        [Test]
+        public void Render_AfterAFailedPrerender_ShowsTheErrorWithoutReadingOrLogging()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(new FindingPage(Rows(3), 3, 3));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out FakeLogger<Findings> logger, out BunitPersistentComponentState state))
+            {
+                state.Persist(Findings.PersistedStateKey, new Findings.PersistedState(Page: null, Repositories: null, ReadFailed: true));
+
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find("fluent-message-bar")), Does.Contain(ReadFailedText));
+                    Assert.That(queries.ListCalls, Is.Zero);
+                    Assert.That(logger.Collector.Count, Is.Zero);
+                }
+
+                clock.Advance(Findings.ReReadInterval);
+
+                page.WaitForState(() => Rows(page).Count == 3);
+                Assert.That(logger.LatestRecord.Message, Is.EqualTo("The Findings page can read the scan database again"));
+            }
+        }
+
+        [Test]
+        public void Render_WhenPersistingSavesThePage()
+        {
+            FindingPage findings = new FindingPage(Rows(3), 3, 14);
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(findings), out _, out _, out BunitPersistentComponentState state))
+            {
+                WhenRead(context, "/findings", 3);
+
+                state.TriggerOnPersisting();
+
+                bool found = state.TryTake(Findings.PersistedStateKey, out Findings.PersistedState? saved);
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(found, Is.True);
+                    Assert.That(saved?.Page?.Rows, Is.EqualTo(findings.Rows));
+                    Assert.That(saved?.Page?.MatchingCount, Is.EqualTo(3));
+                    Assert.That(saved?.Page?.TotalCount, Is.EqualTo(14));
+                    Assert.That(saved?.Repositories, Is.EqualTo(SampleScanRuns.Options()));
+                    Assert.That(saved?.ReadFailed, Is.False);
+                }
+            }
+        }
+
+        // Leaving the page: the timer stops, nothing is read after, and nothing throws (decision 30)
+        [Test]
+        public async Task Dispose_StopsTheReRead()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(new FindingPage(Rows(3), 3, 3));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out _, out _))
+            {
+                WhenRead(context, "/findings", 3);
+                int readsBefore = queries.ListCalls;
+
+                await context.DisposeComponentsAsync();
+                clock.Advance(TimeSpan.FromSeconds(30));
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(queries.ListCalls, Is.EqualTo(readsBefore));
+                }
+            }
+        }
+
+        // Microsoft.Data.SqlClient can report a command the page cancelled as a SqlException rather than a cancellation: the
+        // page went away, so the read is not a failed one and nothing is logged (decision 33)
+        [Test]
+        public async Task Dispose_WhileAReadRunsThatThenThrows_LogsNothing()
+        {
+            TaskCompletionSource<FindingPage> reRead = new TaskCompletionSource<FindingPage>();
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(3), 3, 3)),
+                () => reRead.Task);
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out FakeLogger<Findings> logger, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 3);
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => queries.ListCalls == 2);
+
+                await context.DisposeComponentsAsync();
+                reRead.SetException(new InvalidOperationException("Operation cancelled by user."));
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.LastToken.IsCancellationRequested, Is.True);
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(logger.Collector.Count, Is.Zero);
+                }
+            }
+        }
+
+        // Fluent's context with the page's services: the queries, a clock at Now that only the test moves, a logger the test
+        // can read, and the persisted component state a test can play prerendering with
+        private static BunitContext PageContext(FakeFindingQueries queries, out FakeTimeProvider clock, out FakeLogger<Findings> logger, out BunitPersistentComponentState state)
+        {
+            BunitContext context = FluentTestContext.Create();
+            clock = new FakeTimeProvider(Now);
+            logger = new FakeLogger<Findings>();
+            context.Services.AddSingleton<IFindingQueries>(queries);
+            context.Services.AddSingleton<TimeProvider>(clock);
+            context.Services.AddSingleton<ILogger<Findings>>(logger);
+            state = context.AddBunitPersistentComponentState();
+            FluentTestContext.UseInteractiveServer(context);
+            return context;
+        }
+
+        // PageContext's services with a navigation manager that holds the page's address updates back, as a circuit does
+        // until the browser answers. Registered after bUnit's own, so the page and its query values both take it (Issue 4a
+        // design, decision 11).
+        private static BunitContext HeldPageContext(FakeFindingQueries queries, HeldNavigationManager navigation)
+        {
+            BunitContext context = FluentTestContext.Create();
+            context.Services.AddSingleton<NavigationManager>(navigation);
+            context.Services.AddSingleton<IFindingQueries>(queries);
+            context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
+            context.Services.AddSingleton<ILogger<Findings>>(new FakeLogger<Findings>());
+            context.AddBunitPersistentComponentState();
+            FluentTestContext.UseInteractiveServer(context);
+            return context;
+        }
+
+        // Opens the page at this address, as the nav or a link does: the page takes its filters from the query string, which
+        // bUnit supplies only from the address it is at
+        private static IRenderedComponent<Findings> Open(BunitContext context, string address)
+        {
+            context.Services.GetRequiredService<NavigationManager>().NavigateTo(address);
+            return context.Render<Findings>();
+        }
+
+        // Opens the page and waits until its first read shows this many rows
+        private static IRenderedComponent<Findings> WhenRead(BunitContext context, string address, int rows)
+        {
+            IRenderedComponent<Findings> page = Open(context, address);
+            page.WaitForState(() => Rows(page).Count == rows && page.FindAll(".fluent-skeleton").Count == 0);
+            return page;
+        }
+
+        // Lets everything already queued on the page's dispatcher run, such as the rest of a read a test has just ended: the
+        // dispatcher runs its work in order, so this empty work runs after it
+        private static async Task AfterQueuedWorkAsync(BunitContext context)
+        {
+            await context.Renderer.Dispatcher.InvokeAsync(() => { });
+        }
+
+        // This many findings of ProblemApp, newest first, each its own Id
+        private static FindingRow[] Rows(int count)
+        {
+            return Enumerable.Range(0, count)
+                .Select(index => SampleFindings.Row(1000 - index, 4))
+                .ToArray();
+        }
+
+        // This many repositories, each with its own name and Azure DevOps ID
+        private static IReadOnlyList<RepositoryOption> RepositoryOptions(int count)
+        {
+            return Enumerable.Range(1, count)
+                .Select(id => new RepositoryOption(id, new Guid(id, 0, 0, new byte[8]), "Kudos Wall", "Repository " + id))
+                .ToList();
+        }
+
+        // Picks an option in the repository select as Fluent's dropdown reports it: by the id of the option chosen
+        private static void Choose(IRenderedComponent<Findings> page, string label)
+        {
+            string id = page.FindAll("fluent-option").Single(option => TextOf(option) == label).Id!;
+            page.Find("fluent-dropdown").TriggerEvent("ondropdownchange", new DropdownEventArgs { SelectedOptions = id });
+        }
+
+        private static void Press(IReadOnlyList<IElement> buttons, string label)
+        {
+            buttons.Single(button => TextOf(button) == label).Click();
+        }
+
+        // Types into the search box as the browser reports it: Fluent's immediate input raises its own event with the text, once
+        // the browser has waited out the 400 ms after the last key (ImmediateDelay), which no test waits for
+        private static void Type(IRenderedComponent<Findings> page, string text)
+        {
+            page.Find("fluent-text-input").TriggerEvent("ontextimmediate", new ChangeEventArgs { Value = text });
+        }
+
+        private static void NextPage(IRenderedComponent<Findings> page)
+        {
+            page.Find(".fluent-paginator fluent-button[title='Go to next page']").Click();
+        }
+
+        private static string PaginatorText(IRenderedComponent<Findings> page)
+        {
+            return page.FindAll(".fluent-paginator .pagination-text").Select(TextOf).SingleOrDefault() ?? string.Empty;
+        }
+
+        // The last address the page wrote, as bUnit's navigation manager keeps it: replacing an entry takes the last one off
+        private static NavigationHistory LastNavigation(BunitContext context)
+        {
+            return context.Services.GetRequiredService<BunitNavigationManager>().History.First();
+        }
+
+        private static string PathAndQuery(NavigationHistory navigation)
+        {
+            return new Uri(new Uri("http://localhost/"), navigation.Uri).PathAndQuery;
+        }
+
+        private static IReadOnlyList<IElement> SeverityChips(IRenderedComponent<Findings> page)
+        {
+            return page.FindAll(".severity-chips fluent-toggle-button").ToList();
+        }
+
+        private static IReadOnlyList<IElement> TypeChips(IRenderedComponent<Findings> page)
+        {
+            return page.FindAll(".type-chips fluent-toggle-button").ToList();
+        }
+
+        private static IReadOnlyList<IElement> StatusButtons(IRenderedComponent<Findings> page)
+        {
+            return page.FindAll(".status-buttons fluent-toggle-button").ToList();
+        }
+
+        private static IReadOnlyList<string> Pressed(IReadOnlyList<IElement> buttons)
+        {
+            return buttons.Where(button => button.HasAttribute("pressed")).Select(TextOf).ToList();
+        }
+
+        private static IReadOnlyList<string> Options(IRenderedComponent<Findings> page)
+        {
+            return page.FindAll("fluent-option").Select(TextOf).ToList();
+        }
+
+        private static string SelectedOption(IRenderedComponent<Findings> page)
+        {
+            return string.Join(", ", page.FindAll("fluent-option[selected]").Select(TextOf));
+        }
+
+        private static IReadOnlyList<IElement> Rows(IRenderedComponent<Findings> page)
+        {
+            return page.FindAll("tbody tr").ToList();
+        }
+
+        private static IReadOnlyList<string> Names(IRenderedComponent<Findings> page)
+        {
+            return Rows(page).Select(row => row.QuerySelector(".name")!.TextContent).ToList();
+        }
+
+        // The Severity badge of every row
+        private static IReadOnlyList<string> Badges(IRenderedComponent<Findings> page)
+        {
+            return Rows(page).Select(row => TextOf(row.QuerySelectorAll("td")[0].QuerySelector("fluent-badge")!)).ToList();
+        }
+
+        // Each row's line under the repository's name, by the name's tooltip, which holds the Azure DevOps ID
+        private static IReadOnlyDictionary<string, string> ProjectLines(IRenderedComponent<Findings> page)
+        {
+            return Rows(page)
+                .Select(row => row.QuerySelector(".name")!)
+                .ToDictionary(name => TooltipOf(page, name), name => name.ParentElement!.QuerySelector(".project")!.TextContent);
+        }
+
+        // The text of the tooltip anchored on an element
+        private static string TooltipOf(IRenderedComponent<Findings> page, IElement anchor)
+        {
+            return TextOf(page.Find($"fluent-tooltip[anchor='{anchor.Id}']"));
+        }
+
+        // Text as a person reads it: entities decoded, runs of spaces and line breaks as one space
+        private static string TextOf(IRenderedComponent<Findings> page)
+        {
+            return Regex.Replace(string.Join(" ", page.Nodes.Select(node => node.TextContent)), @"\s+", " ").Trim();
+        }
+
+        private static string TextOf(IElement element)
+        {
+            return Regex.Replace(element.TextContent, @"\s+", " ").Trim();
+        }
+    }
+}

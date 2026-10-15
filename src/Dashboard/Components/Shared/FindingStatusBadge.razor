@@ -1,0 +1,55 @@
+@using System
+@using Dashboard.Data
+@inject TimeProvider Clock
+
+@* The finding status badge, one for the Findings page and the finding's own page (Issue 5 design, decision 21), by decision 9's
+   state: Open in an outline of Fluent's neutrals, Suppressed neutral and filled with its date when it has one, Resolved in
+   Issue 2's green. An expired false positive is Open and says nothing of its date. Its wrapper is the component's own
+   element, which Blazor's scoped styles can reach: they never reach the elements a child component draws, as the badge's
+   are. *@
+<span class="finding-status">
+    <FluentBadge Class="@StatusClass">@Text</FluentBadge>
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public FindingState State { get; set; }
+
+    // The stored date, which an Open finding that was once a false positive still has: read only for Suppressed
+    [Parameter]
+    public DateTime? SuppressedUntilUtc { get; set; }
+
+    // The badge's colours in FindingStatusBadge.razor.css: finding-open, finding-suppressed and finding-resolved
+    private string StatusClass
+    {
+        get
+        {
+            return State switch
+            {
+                FindingState.Open => "finding-open",
+                FindingState.Suppressed => "finding-suppressed",
+                _ => "finding-resolved"
+            };
+        }
+    }
+
+    // "Suppressed · until 12 Nov" with a date, which takes its year from the page's clock as every short date does, and
+    // just "Suppressed" when it has none (a false positive with no end date)
+    private string Text
+    {
+        get
+        {
+            switch (State)
+            {
+                case FindingState.Open:
+                    return "Open";
+                case FindingState.Suppressed:
+                    return SuppressedUntilUtc is DateTime until
+                        ? $"Suppressed · until {ShortDate.Format(until, Clock.GetUtcNow().UtcDateTime)}"
+                        : "Suppressed";
+                default:
+                    return "Resolved";
+            }
+        }
+    }
+}
