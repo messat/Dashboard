@@ -490,8 +490,10 @@ namespace Dashboard.Tests.Components
                 clock.Advance(Repositories.ReReadInterval);
                 Assert.That(queries.ListCalls, Is.EqualTo(2));
 
-                slow.SetResult(SampleRepositories.Summaries(CompletedAtFive));
-                page.WaitForAssertion(() => Assert.That(Rows(page), Has.Count.EqualTo(6)));
+                // The slow read answers with five rows, not the six already drawn, so waiting for five really waits for the
+                // slow read to be drawn (Issue 4a design, decision 7)
+                slow.SetResult(SampleRepositories.Summaries(CompletedAtFive).Take(5).ToList());
+                page.WaitForState(() => Rows(page).Count == 5);
                 Assert.That(queries.ListCalls, Is.EqualTo(2), "The ticks during the slow read were queued");
 
                 clock.Advance(Repositories.ReReadInterval);
@@ -604,6 +606,29 @@ namespace Dashboard.Tests.Components
                 {
                     Assert.That(Rows(page), Has.Count.EqualTo(6));
                     Assert.That(queries.ListCalls, Is.Zero);
+                }
+            }
+        }
+
+        // Rows restored from prerendering get the twins' ids too, as rows the page read itself do: the two victim-repo rows
+        // in Kudos Wall show the start of their Azure DevOps IDs and ProblemApp shows its project alone, so the restore
+        // must work the twins out as a read does (Issue 4a design, decision 12)
+        [Test]
+        public void Render_AfterPrerendering_KeepsTheTwinsProjectLines()
+        {
+            FakeRepositoryListQueries queries = FakeRepositoryListQueries.Returning(Array.Empty<RepositorySummary>());
+            using (BunitContext context = PageContext(queries, out _, out _, out BunitPersistentComponentState state))
+            {
+                state.Persist(Repositories.PersistedStateKey, new Repositories.PersistedState(SampleRepositories.Summaries(CompletedAtFive), ReadFailed: false));
+
+                IRenderedComponent<Repositories> page = context.Render<Repositories>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(queries.ListCalls, Is.Zero);
+                    Assert.That(RowOf(page, 6)?.QuerySelector(".project")?.TextContent, Is.EqualTo("Kudos Wall · 36c582af"));
+                    Assert.That(RowOf(page, 1)?.QuerySelector(".project")?.TextContent, Is.EqualTo("Kudos Wall · a94e21f6"));
+                    Assert.That(RowOf(page, 4)?.QuerySelector(".project")?.TextContent, Is.EqualTo("Kudos Wall"));
                 }
             }
         }

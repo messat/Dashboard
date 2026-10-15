@@ -776,8 +776,10 @@ namespace Dashboard.Tests.Components
                 clock.Advance(ScanActivity.ReReadInterval);
                 Assert.That(queries.ListCalls, Is.EqualTo(2));
 
-                slow.SetResult(runs);
-                page.WaitForState(() => Rows(page).Count == 3);
+                // The slow read answers with four runs, not the three already drawn, so waiting for four really waits for the
+                // slow read to be drawn (Issue 4a design, decision 7)
+                slow.SetResult(new ScanRunPage(Runs(4), 4, 4));
+                page.WaitForState(() => Rows(page).Count == 4);
                 Assert.That(queries.ListCalls, Is.EqualTo(2), "The ticks during the slow read were queued");
 
                 clock.Advance(ScanActivity.ReReadInterval);
