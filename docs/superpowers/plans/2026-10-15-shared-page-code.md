@@ -102,7 +102,7 @@ No product code changes. Both new and tightened tests pass on today's code.
   - `Dispose_StopsTheTimer` (advance after `Dispose`: no read, no after action); `Dispose_WhileAReReadRuns_RunsNothingAfter` (Review Focus 4).
 - [ ] **Step 3:** Run `dotnet test Dashboard.sln -p:CollectCoverage=false --filter "FullyQualifiedName~LiveReaderTests"`: fails to compile.
 - [ ] **Step 4: Implement `LiveReader<T>`** per the Interfaces block.
-- [ ] **Step 5:** Run the `LiveReaderTests`: all pass.
+- [ ] **Step 5:** Run the `LiveReaderTests`: all pass. Then check the skip test guards the skip (the design, criterion 4): temporarily remove the skip in `LiveReader`, run `Start_TicksDuringASlowRead_AreSkipped` 20 times, and see it fail every run; restore the skip and record the output in the report.
 - [ ] **Step 6: Move both pages onto it** per the Interfaces block. Run `--filter "FullyQualifiedName~RepositoriesTests|FullyQualifiedName~ScanActivityTests|FullyQualifiedName~ProgramTests"`: all pass, with `git diff` showing no change under `tests/` beyond `LiveReaderTests.cs`.
 - [ ] **Step 7:** Build and full test. Commit, `This commit adds LiveReader, the re-read the Repositories and Scan activity pages now share: ...` ending `#148`. #148 to Done.
 
