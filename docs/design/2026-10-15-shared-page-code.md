@@ -127,6 +127,8 @@ By hand, in the Browser pane, after #149, against the local database: `/reposito
 
 The 80% line coverage gate on `Dashboard` is run before the pull request is completed (RepoScanner ADR-029).
 
+*After #149, 2026-10-15: the checks were run by hand in the Browser pane against SQL Server Express, Azurite and the scanner, with the dashboard on port 5197 from a separate build folder. At 1440 px `/scans` and `/repositories` drew as before, the twins still told apart as `Kudos Wall · a94e21f6` and `· 36c582af`. Scan now on `victim-repo` saved run 1002 as Completed in about 4 seconds, and within the next 10-second re-read, without a reload, both pages showed it: Repositories the row `just now` with Scan now enabled again, Scan activity going from 9 runs to 10 with the new one at the top (Running was not seen, as the scan finished inside one re-read). Three real clicks on Running, Failed and Completed left all three pressed, "10 of 10 scan runs" and `?status=Running&status=Completed&status=Failed`, and so did five runs of the three clicks fired in the same instant from script. The nav item cleared the filters, and `/scans?repo=1&status=Completed` pasted into a new tab opened as "5 of 10 scan runs" with Completed alone pressed. The dashboard logged no errors, its only warning being the https redirect port one that the http launch profile always gives. Not checked by hand: a link clicked while the page's own address updates are still on their way, which cannot be timed by hand; `FilterAddressTests` and `ScanActivityTests.Chips_ALinkArrivingBeforeTheirEchoes_EndsWhereTheBrowserIs` cover it.*
+
 ## Order of work
 
 One task at a time, a commit each, whose message starts "This commit" and ends with its task number:
