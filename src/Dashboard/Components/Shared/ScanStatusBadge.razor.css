@@ -1,0 +1,36 @@
+/* The scan run status badge (Issue 4 design, decision 6; Issue 3 design, decision 29), from Fluent's tokens and tokens.css
+   only. The wrapper is ScanStatusBadge's own element, so the scope reaches it and ::deep reaches the badge inside. */
+.scan-status {
+    display: inline-flex;
+}
+
+/* Running in Fluent's brand tokens with the 12 px ring, the rest in Issue 2's status colours */
+.scan-status ::deep fluent-badge.status-running {
+    background-color: var(--colorBrandBackground);
+    border-color: var(--colorBrandBackground);
+    color: var(--colorNeutralForegroundOnBrand);
+    gap: var(--spacingHorizontalXS);
+}
+
+.scan-status ::deep fluent-badge fluent-spinner {
+    width: 12px;
+    height: 12px;
+}
+
+.scan-status ::deep fluent-badge.status-completed {
+    background-color: var(--dash-status-completed);
+    border-color: var(--dash-status-completed);
+    color: var(--dash-status-completed-text);
+}
+
+.scan-status ::deep fluent-badge.status-partially-completed {
+    background-color: var(--dash-status-partially-completed);
+    border-color: var(--dash-status-partially-completed);
+    color: var(--dash-status-partially-completed-text);
+}
+
+.scan-status ::deep fluent-badge.status-failed {
+    background-color: var(--dash-status-failed);
+    border-color: var(--dash-status-failed);
+    color: var(--dash-status-failed-text);
+}

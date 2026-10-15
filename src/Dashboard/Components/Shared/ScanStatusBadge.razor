@@ -1,0 +1,32 @@
+@using Dashboard.Data
+
+@* The scan run status badge, moved out of Repositories.razor so Scan activity draws the same one (Issue 4 design, decision
+   6; Issue 3 design, decision 29): Running with a ring, in Fluent's brand colours, the rest in Issue 2's status colours,
+   each named. Its wrapper is the component's own element, which Blazor's scoped styles can reach: they never reach the
+   elements a child component draws, as the badge's are. *@
+<span class="scan-status">
+    <FluentBadge Class="@StatusClass(Status)">
+        @if (Status == ScanRunStatus.Running)
+        {
+            <FluentSpinner Size="SpinnerSize.Tiny" AppearanceInverted="true" />
+        }
+        @Status
+    </FluentBadge>
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public ScanRunStatus Status { get; set; }
+
+    // The badge colours in ScanStatusBadge.razor.css, from tokens.css and Fluent's brand tokens
+    private static string StatusClass(ScanRunStatus status)
+    {
+        return status switch
+        {
+            ScanRunStatus.Running => "status-running",
+            ScanRunStatus.Completed => "status-completed",
+            ScanRunStatus.PartiallyCompleted => "status-partially-completed",
+            _ => "status-failed"
+        };
+    }
+}
