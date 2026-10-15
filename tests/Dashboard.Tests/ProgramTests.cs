@@ -371,6 +371,35 @@ namespace Dashboard.Tests
             }
         }
 
+        // Issue 3 found a FluentDataGrid first drawn in a streamed update ended the page in the renderer's error (55e584f); at
+        // about 7 runs a night most views pass 50 runs within a week, so the paginator is drawn in the streamed update on most
+        // real page views (Issue 4 design, decisions 13 and 16)
+        [Test]
+        public async Task RunAsync_WhenTheScanRunReadIsSlowAndPages_StreamsThePaginator()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeScanRunQueries slow = new FakeScanRunQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return FiftyRunsOfFiftyOne();
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithScanRunQueries(Fakes(result, "/scans"), slow)));
+
+            string page = ScansBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/scans"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("51 scan runs"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("51 scan runs", StringComparison.Ordinal)));
+                Assert.That(page, Does.Contain("fluent-paginator"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
         // Scan now sends through the one QueueClient, and the page's button shares one ScanNow (Issue 3 design,
         // decision 19)
         [Test]
@@ -600,6 +629,21 @@ namespace Dashboard.Tests
                 2,
                 SampleScanRuns.Run(2, 5, ScanRunStatus.Running, new DateTime(2026, 10, 14, 11, 59, 0, DateTimeKind.Unspecified), null),
                 SampleScanRuns.Run(1, 4, ScanRunStatus.Completed, new DateTime(2026, 10, 14, 5, 0, 0, DateTimeKind.Unspecified), new DateTime(2026, 10, 14, 5, 0, 48, DateTimeKind.Unspecified)));
+        }
+
+        // The first page of 51 runs: 50 Completed runs of ProblemApp, newest first, a minute apart, with 51 matching and 51 in
+        // all, so the paginator shows
+        private static ScanRunPage FiftyRunsOfFiftyOne()
+        {
+            ScanRunRow[] rows = Enumerable.Range(0, 50)
+                .Select(index => SampleScanRuns.Run(
+                    1000 - index,
+                    4,
+                    ScanRunStatus.Completed,
+                    new DateTime(2026, 10, 14, 5, 0, 0, DateTimeKind.Unspecified).AddMinutes(-index),
+                    new DateTime(2026, 10, 14, 5, 0, 48, DateTimeKind.Unspecified).AddMinutes(-index)))
+                .ToArray();
+            return new ScanRunPage(rows, 51, 51);
         }
 
         // The served page's text as a person reads it: tags left out, runs of spaces and line breaks as one space, so a

@@ -130,3 +130,5 @@ One task at a time, a commit each, whose message starts "This commit" and ends w
 - On page 2 or later, each new run moves the rows down by one, so a row can slip onto the next page between re-reads.
 - A run left Running by a crash shows Running, with `-` for its duration, until the scanner takes it over about 65 minutes later (RepoScanner ADR-027).
 - Locally every scan takes a few seconds, so the Running state is rarely seen by hand.
+- Filter changes made faster than the server answers can trip over the page's own address updates: two changes in quick succession can briefly unpress a chip and read twice, and three can lose one of them, though the page always ends matching its address. Tracking the addresses the page has written is planned with the shared page code, before Findings.
+- When a read fails just after a filter or page change, the error bar shows above the previous filter's rows until a read succeeds.

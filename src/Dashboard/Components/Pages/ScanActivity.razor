@@ -501,7 +501,9 @@ else if (_page is not null || !_readFailed)
     }
 
     // Beside the filters: "14 scan runs", or "3 of 14 scan runs" while filtered, the noun following the total; while the
-    // first read runs, says so; nothing when it failed, since there is nothing to count (decision 12)
+    // first read runs, says so; nothing when it failed, since there is nothing to count. With no runs at all it is the
+    // empty state's "0 scan runs" whatever the filter, so a filtered link opened on an empty database never reads "0 of 0
+    // scan runs" beside "No scans yet" (decisions 12 and 17)
     private string? CountText()
     {
         if (_page is null)
@@ -510,7 +512,7 @@ else if (_page is not null || !_readFailed)
         }
 
         string noun = _page.TotalCount == 1 ? "scan run" : "scan runs";
-        return _filtered
+        return _filtered && _page.TotalCount > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{_page.MatchingCount} of {_page.TotalCount} {noun}")
             : string.Create(CultureInfo.InvariantCulture, $"{_page.TotalCount} {noun}");
     }

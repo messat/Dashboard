@@ -118,6 +118,28 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // A filtered link opened on a database with no runs at all: the count is the empty state's "0 scan runs", not "0 of 0
+        // scan runs", beside the "No scans yet" panel (decisions 12 and 17)
+        [Test]
+        public void Render_FilteredWithNoRunsAtAll_CountsZeroAndSaysNoScansYet()
+        {
+            using (BunitContext context = PageContext(FakeScanRunQueries.Returning(SampleScanRuns.PageOf(0)), out _, out _, out _))
+            {
+                IRenderedComponent<ScanActivity> page = Open(context, "/scans?status=Failed");
+
+                page.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(page.Find(".count").TextContent, Is.EqualTo("0 scan runs"));
+                        Assert.That(page.Find(".panel h2").TextContent, Is.EqualTo("No scans yet"));
+                        Assert.That(TextOf(page.Find(".panel")), Does.Contain(NoScansText));
+                        Assert.That(page.FindAll("table"), Is.Empty);
+                    }
+                });
+            }
+        }
+
         // Runs exist but none match: an empty grid would look like a broken read, so the page says so, with a way back
         // (decision 18)
         [Test]
