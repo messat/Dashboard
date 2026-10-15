@@ -342,6 +342,24 @@ namespace Dashboard.Tests
             }
         }
 
+        // The Scan activity page's read is one object for every circuit, since it holds nothing per call: each call makes
+        // its own context (Issue 4 design, decision 9)
+        [Test]
+        public void CreateBuilder_RegistersScanRunQueriesOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IScanRunQueries first = app.Services.GetRequiredService<IScanRunQueries>();
+                IScanRunQueries second = app.Services.GetRequiredService<IScanRunQueries>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<ScanRunQueries>());
+                    Assert.That(second, Is.SameAs(first));
+                }
+            }
+        }
+
         // The dashboard makes no Azure DevOps call and holds no PAT: nothing that could make an HTTP call is registered
         // (Issue 3 design, decision 30; criterion 4)
         [Test]

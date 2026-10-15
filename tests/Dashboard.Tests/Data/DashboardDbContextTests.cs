@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Dashboard.Data;
+using Microsoft.EntityFrameworkCore.Metadata;
 using NUnit.Framework;
 
 namespace Dashboard.Tests.Data
@@ -44,6 +45,46 @@ namespace Dashboard.Tests.Data
                         Assert.That(scanRun.StartedUtc, Is.EqualTo(startedUtc));
                         Assert.That(database.Scalar("SELECT Status FROM ScanRuns"), Is.EqualTo("Running"));
                     }
+                }
+            }
+        }
+
+        // CompletedUtc is read as it is stored: a time for a finished run, null for a Running one (Issue 4 design, decisions 7 and 8)
+        [Test]
+        public void ScanRuns_ReadCompletedUtc()
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                database.Execute("INSERT INTO Repositories (Id, AzureDevOpsId, ProjectName, Name, DefaultBranch) VALUES (4, 'A10AAA4B-2A48-403E-81DD-8724F07B3F85', 'Kudos Wall', 'ProblemApp', 'main')");
+                database.Execute("INSERT INTO ScanRuns (Id, RepositoryId, Status, StartedUtc, CompletedUtc) VALUES (1, 4, 'Completed', '2026-10-14 05:00:00', '2026-10-14 05:00:03')");
+                database.Execute("INSERT INTO ScanRuns (Id, RepositoryId, Status, StartedUtc, CompletedUtc) VALUES (2, 4, 'Running', '2026-10-14 06:00:00', NULL)");
+
+                using (DashboardDbContext context = new DashboardDbContext(database.Options))
+                {
+                    ScanRun completed = context.ScanRuns.Single(scanRun => scanRun.Id == 1);
+                    ScanRun running = context.ScanRuns.Single(scanRun => scanRun.Id == 2);
+
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(completed.CompletedUtc, Is.EqualTo(new DateTime(2026, 10, 14, 5, 0, 3)));
+                        Assert.That(running.CompletedUtc, Is.Null);
+                    }
+                }
+            }
+        }
+
+        // RepoScanner's ScanRunConfiguration maps CompletedUtc as an optional column, so the model must too: a required one
+        // would make every Running run unreadable (Issue 4 design, decision 8)
+        [Test]
+        public void Model_MapsCompletedUtcAsOptional()
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                using (DashboardDbContext context = new DashboardDbContext(database.Options))
+                {
+                    IProperty? completedUtc = context.Model.FindEntityType(typeof(ScanRun))?.FindProperty(nameof(ScanRun.CompletedUtc));
+
+                    Assert.That(completedUtc?.IsNullable, Is.True);
                 }
             }
         }

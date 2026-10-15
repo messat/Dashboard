@@ -178,6 +178,8 @@ namespace Dashboard
             builder.Services.AddSingleton<IRepositoryQueries, RepositoryQueries>();
             // The Repositories page's read, a short-lived context per call like the one above (Issue 3 design, decision 23)
             builder.Services.AddSingleton<IRepositoryListQueries, RepositoryListQueries>();
+            // The Scan activity page's read, the same way: a singleton, a short-lived context per call (Issue 4 design, decision 9)
+            builder.Services.AddSingleton<IScanRunQueries, ScanRunQueries>();
 
             // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32)
             builder.Services.AddSingleton(TimeProvider.System);
