@@ -201,8 +201,9 @@ else if (_page is not null || !_live.Failed)
         .ToList()
         .AsQueryable();
 
-    // The URL's filters (decision 11). The repository is read as a string and parsed here: Blazor throws on a query value
-    // that will not parse as int?, and a hand-edited link must not break the page (Issue 4 plan, Review Focus 1).
+    // The URL's filters (decision 11). The repository is read as a string and parsed by QueryValues: Blazor throws on a
+    // query value that will not parse as int?, and a hand-edited link must not break the page (Issue 4 plan, Review Focus
+    // 1; Issue 4a design, decision 8).
     [SupplyParameterFromQuery(Name = "repo")]
     public string? Repo { get; set; }
 
@@ -237,6 +238,11 @@ else if (_page is not null || !_live.Failed)
     private LiveReader<ScanActivityRead> _live = null!;
     private PersistingComponentStateSubscription _persisting;
 
+    // Writes the filters to the URL and knows the page's own writes when they come back, so a filter click made before
+    // the last one's write came back is never lost (Issue 4a design, decision 9). Made first thing in OnInitializedAsync,
+    // as the reader is: it uses the NavigationManager injected after the page is constructed.
+    private FilterAddress _address = null!;
+
     // Disabled until a read succeeds: while the first read runs (ScanActivityLoading.dc.html), and while it has failed,
     // when there are no repositories to choose from. Enabled with no runs at all (decision 17).
     private bool FiltersDisabled
@@ -258,6 +264,8 @@ else if (_page is not null || !_live.Failed)
 
     protected override async Task OnInitializedAsync()
     {
+        _address = new FilterAddress(Navigation);
+
         // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
         // (decision 19). Logged by the page, so the lines keep its logger category (Issue 4a design, decision 3).
         _live = new LiveReader<ScanActivityRead>(
@@ -268,8 +276,8 @@ else if (_page is not null || !_live.Failed)
         _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
 
         // The URL's filters first, so the first read, here or in prerendering, is the filtered one (decision 11)
-        _repositoryId = QueryRepositoryId();
-        _statuses = QueryStatuses();
+        _repositoryId = QueryValues.ParseId(Repo);
+        _statuses = QueryValues.ParseNames<ScanRunStatus>(Status);
 
         // A state from a read that had not finished says nothing, so the page reads for itself. A failure passed over from
         // prerendering is shown, already logged, and the timer tries again (decision 19). Prerendering read the same URL,
@@ -293,13 +301,20 @@ else if (_page is not null || !_live.Failed)
     }
 
     // Blazor sets the query parameters on the first render and again on each navigation to this page: a link, the nav item
-    // clicked while filtered, or the page's own write to the URL. The URL's filters are taken, and read, only when they
-    // differ from the page's own, so the page's own write comes back equal and is not read twice (Issue 4 plan, Review
-    // Focus 2). Compared by content: a filter's statuses are a list.
+    // clicked while filtered, or the page's own write to the URL. The page's own write coming back is ignored first,
+    // whatever the page's filters are by then: with clicks faster than the server answers, it can hold an earlier click's
+    // filters, which would overwrite a later click's (Issue 4a design, decision 9). Otherwise the URL's filters are
+    // taken, and read, only when they differ from the page's own, so an echo the page no longer remembers comes back equal
+    // and is not read twice (Issue 4 plan, Review Focus 2). Compared by content: a filter's statuses are a list.
     protected override async Task OnParametersSetAsync()
     {
-        int? repositoryId = QueryRepositoryId();
-        IReadOnlyList<ScanRunStatus> statuses = QueryStatuses();
+        if (_address.IsOwnEcho())
+        {
+            return;
+        }
+
+        int? repositoryId = QueryValues.ParseId(Repo);
+        IReadOnlyList<ScanRunStatus> statuses = QueryValues.ParseNames<ScanRunStatus>(Status);
         if (repositoryId == _repositoryId && statuses.SequenceEqual(_statuses))
         {
             return;
@@ -322,7 +337,7 @@ else if (_page is not null || !_live.Failed)
     // A repository chosen in the select: "All repositories" or any value that is not a number is no repository
     private Task SelectRepositoryAsync(string? value)
     {
-        return ChangeFiltersAsync(ParseRepositoryId(value), _statuses, writeUrl: true);
+        return ChangeFiltersAsync(QueryValues.ParseId(value), _statuses, writeUrl: true);
     }
 
     // A chip pressed or pressed again. A repository from the URL that the list does not have goes, so the URL written
@@ -345,9 +360,11 @@ else if (_page is not null || !_live.Failed)
 
         if (writeUrl)
         {
-            // After the filters are set, so the URL coming back finds them equal (Issue 4 plan, Review Focus 2). In place of
-            // the last history entry, so Back leaves the page rather than undoing filters one by one (decision 11).
-            Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(QueryFor(repositoryId, statuses)), replace: true);
+            // After the filters are set, so an echo the page no longer remembers still finds them equal (Issue 4 plan,
+            // Review Focus 2). In place of the last history entry, so Back leaves the page rather than undoing filters one
+            // by one (decision 11); and not at all when the browser is already on its way to this address (Issue 4a
+            // design, decision 9).
+            _address.Write(QueryFor(repositoryId, statuses));
         }
 
         await _live.ReadAsync();
@@ -392,27 +409,6 @@ else if (_page is not null || !_live.Failed)
         return _repositoryId is int id && repositories is not null && repositories.Any(repository => repository.Id == id) ? id : null;
     }
 
-    private int? QueryRepositoryId()
-    {
-        return ParseRepositoryId(Repo);
-    }
-
-    // A Repositories.Id: digits only, so a sign, a space or a word is no repository
-    private static int? ParseRepositoryId(string? value)
-    {
-        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int id) ? id : null;
-    }
-
-    // The URL's statuses, by name ignoring case, never by number: Enum.TryParse would read "1" as Completed. A name that is
-    // not a status is ignored, and the rest come in the enum's order, each once (Issue 4 plan, Review Focus 1).
-    private IReadOnlyList<ScanRunStatus> QueryStatuses()
-    {
-        string[] names = Status ?? Array.Empty<string>();
-        return AllStatuses
-            .Where(status => names.Contains(status.ToString(), StringComparer.OrdinalIgnoreCase))
-            .ToList();
-    }
-
     // /scans?repo={Repositories.Id}&status={name}&status={name}, the statuses in the enum's order; a filter not set leaves
     // its key out (decision 11)
     private static Dictionary<string, object?> QueryFor(int? repositoryId, IReadOnlyList<ScanRunStatus> statuses)
@@ -420,7 +416,7 @@ else if (_page is not null || !_live.Failed)
         return new Dictionary<string, object?>
         {
             ["repo"] = repositoryId,
-            ["status"] = statuses.Count == 0 ? null : statuses.Select(status => status.ToString()).ToArray()
+            ["status"] = QueryValues.Names(statuses)
         };
     }
 

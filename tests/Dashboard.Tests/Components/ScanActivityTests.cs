@@ -526,6 +526,57 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Chips clicked faster than the page's own address updates come back. A real circuit hands each echo back after the
+        // clicks already sent, in the order written, so here Running and Failed are clicked, the first echo comes back,
+        // Completed is clicked, and then the other two echoes come back. The first echo, ?status=Running, once looked like a
+        // new filter: the page took it and unpressed Failed, and Completed then wrote Running and Completed, losing Failed.
+        // Each echo is now known as the page's own write and ignored, so all three stand, no echo is read, and the address
+        // ends as the last one written (Issue 4a design, decisions 9 and 11). bUnit's own navigation manager answers at
+        // once, so the echoes are held back by one the test registers, which the page and its query values both take.
+        [Test]
+        public async Task Chips_ClickedFasterThanTheirEchoes_AllStand()
+        {
+            FakeScanRunQueries queries = FakeScanRunQueries.Returning(SampleScanRuns.PageOf(14, CompletedRun(1, 4)));
+            HeldNavigationManager navigation = new HeldNavigationManager();
+            using (BunitContext context = FluentTestContext.Create())
+            {
+                // PageContext's services, with the held navigation manager registered after bUnit's, so it is the one used
+                context.Services.AddSingleton<NavigationManager>(navigation);
+                context.Services.AddSingleton<IScanRunQueries>(queries);
+                context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
+                context.Services.AddSingleton<ILogger<ScanActivity>>(new FakeLogger<ScanActivity>());
+                context.AddBunitPersistentComponentState();
+                FluentTestContext.UseInteractiveServer(context);
+
+                // The navigation manager starts at /scans, so the page opens there with nothing held
+                IRenderedComponent<ScanActivity> page = context.Render<ScanActivity>();
+                page.WaitForState(() => Rows(page).Count == 1 && page.FindAll(".fluent-skeleton").Count == 0);
+
+                Press(page, "Running");
+                page.WaitForState(() => queries.ListCalls == 2);
+                Press(page, "Failed");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                int readsBeforeCompleted = queries.ListCalls;
+                Press(page, "Completed");
+                page.WaitForState(() => queries.ListCalls == readsBeforeCompleted + 1);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(PressedChips(page), Is.EqualTo(new[] { "Running", "Completed", "Failed" }));
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.Null);
+                    Assert.That(queries.LastFilter?.Statuses, Is.EqualTo(new[] { ScanRunStatus.Running, ScanRunStatus.Completed, ScanRunStatus.Failed }));
+                    Assert.That(new Uri(navigation.Uri).PathAndQuery, Is.EqualTo("/scans?status=Running&status=Completed&status=Failed"));
+                    Assert.That(navigation.Held, Is.Empty);
+                    // The first read and one for each click: no echo is read
+                    Assert.That(queries.ListCalls, Is.EqualTo(4));
+                }
+            }
+        }
+
         // A filter changed on page 2 goes back to page 1, since the old page number means nothing for the new runs
         // (decision 11)
         [Test]
