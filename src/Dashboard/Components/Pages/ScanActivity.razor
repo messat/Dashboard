@@ -304,8 +304,10 @@ else if (_page is not null || !_live.Failed)
     // clicked while filtered, or the page's own write to the URL. The page's own write coming back is ignored first,
     // whatever the page's filters are by then: with clicks faster than the server answers, it can hold an earlier click's
     // filters, which would overwrite a later click's (Issue 4a design, decision 9). Otherwise the URL's filters are
-    // taken, and read, only when they differ from the page's own, so an echo the page no longer remembers comes back equal
-    // and is not read twice (Issue 4 plan, Review Focus 2). Compared by content: a filter's statuses are a list.
+    // taken, and read, only when they differ from the page's own: a link's, and after a link each of the page's writes
+    // still on its way, which the browser applied after the link (decision 9), while an echo the page no longer remembers
+    // that comes back equal is not read twice (Issue 4 plan, Review Focus 2). Compared by content: a filter's statuses are
+    // a list.
     protected override async Task OnParametersSetAsync()
     {
         if (_address.IsOwnEcho())

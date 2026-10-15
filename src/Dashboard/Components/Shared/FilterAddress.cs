@@ -8,13 +8,15 @@ namespace Dashboard.Components.Shared
     // page's write reaches the browser and comes back a round trip later as a navigation, with the query values it wrote.
     // With filter clicks faster than that, an early echo looked like a new filter and overwrote a later click, which was
     // lost. The page writes through Write, which remembers each address written, and asks IsOwnEcho first whenever its
-    // query values are set: an address it wrote is its own, whatever its filters are by then, and is ignored. A link or the
-    // nav item never matches one, so its filters are still taken (Issue 4a design, decisions 9 and 10; Issue 4 plan,
-    // Review Focus 2). The page owns one, made with the NavigationManager injected into it.
+    // query values are set: an address it wrote is its own, whatever its filters are by then, and is ignored. A link, the
+    // nav item or Back never matches one, so its filters are still taken, and the writes still on its way are forgotten,
+    // to be taken as they arrive (Issue 4a design, decisions 9 and 10; Issue 4 plan, Review Focus 2). The page owns one,
+    // made with the NavigationManager injected into it.
     public sealed class FilterAddress
     {
-        // Every write echoes once, so the list empties itself; the cap only guards a write whose echo never comes, such as
-        // one made as the circuit dropped (decision 10; Issue 4a design, Known limitations)
+        // Every write echoes once, and a navigation from outside empties the list, so it empties itself; the cap only guards
+        // writes whose echoes never come, such as ones made as the circuit dropped, with no navigation from outside after
+        // them (decision 10)
         internal const int Remembered = 20;
 
         private readonly NavigationManager _navigation;
@@ -56,13 +58,18 @@ namespace Dashboard.Components.Shared
 
         // Whether the current address is one the page wrote and has not yet seen back. Matched on the exact address
         // written, the oldest first, since echoes come back in the order written: an address written twice comes back
-        // twice. A link or the nav item between echoes is no echo and forgets nothing, so the echoes after it are still
-        // known (Issue 4a plan, Review Focus 1).
+        // twice.
         public bool IsOwnEcho()
         {
             int index = _written.FindIndex(written => string.Equals(written, _navigation.Uri, StringComparison.Ordinal));
             if (index < 0)
             {
+                // A link, the nav item or Back. The circuit hands the server navigations in the order the browser applied
+                // them, so the browser applied this one first, and any write still on its way lands after it, where the
+                // browser ends. Every one is forgotten, so each is taken as it arrives, as a link is, and the page follows
+                // the browser rather than keeping this one's filters under a later address (Issue 4a design, decision 9;
+                // Issue 4a plan, Review Focus 1).
+                _written.Clear();
                 return false;
             }
 

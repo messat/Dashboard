@@ -37,6 +37,15 @@ namespace Dashboard.Tests.Components
             NotifyLocationChanged(isInterceptedLink: false);
         }
 
+        // A link, the nav item or Back used in the browser while navigations are held: the browser applied it before the
+        // held ones, so it arrives first, at once, and the held ones stay held, to arrive after it (Issue 4a design,
+        // decision 9)
+        public void FollowLink(string uri)
+        {
+            Uri = ToAbsoluteUri(uri).AbsoluteUri;
+            NotifyLocationChanged(isInterceptedLink: true);
+        }
+
         // Recorded only: the address stays where it is until the test releases this one
         protected override void NavigateToCore(string uri, NavigationOptions options)
         {

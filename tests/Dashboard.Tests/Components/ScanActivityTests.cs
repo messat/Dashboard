@@ -538,16 +538,8 @@ namespace Dashboard.Tests.Components
         {
             FakeScanRunQueries queries = FakeScanRunQueries.Returning(SampleScanRuns.PageOf(14, CompletedRun(1, 4)));
             HeldNavigationManager navigation = new HeldNavigationManager();
-            using (BunitContext context = FluentTestContext.Create())
+            using (BunitContext context = HeldPageContext(queries, navigation))
             {
-                // PageContext's services, with the held navigation manager registered after bUnit's, so it is the one used
-                context.Services.AddSingleton<NavigationManager>(navigation);
-                context.Services.AddSingleton<IScanRunQueries>(queries);
-                context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
-                context.Services.AddSingleton<ILogger<ScanActivity>>(new FakeLogger<ScanActivity>());
-                context.AddBunitPersistentComponentState();
-                FluentTestContext.UseInteractiveServer(context);
-
                 // The navigation manager starts at /scans, so the page opens there with nothing held
                 IRenderedComponent<ScanActivity> page = context.Render<ScanActivity>();
                 page.WaitForState(() => Rows(page).Count == 1 && page.FindAll(".fluent-skeleton").Count == 0);
@@ -573,6 +565,42 @@ namespace Dashboard.Tests.Components
                     Assert.That(navigation.Held, Is.Empty);
                     // The first read and one for each click: no echo is read
                     Assert.That(queries.ListCalls, Is.EqualTo(4));
+                }
+            }
+        }
+
+        // A link used while the page's own address updates are still on their way. The circuit hands the server
+        // navigations in the order the browser applied them, so the link arrives first and the browser applied the
+        // page's two writes after it, ending at ?status=Running&status=Failed. The link is no echo, so the page takes its
+        // filters and forgets the writes on their way, and then takes each as it arrives, as it would a link, ending where
+        // the browser is rather than showing the link's filters under another address (Issue 4a design, decision 9).
+        [Test]
+        public async Task Chips_ALinkArrivingBeforeTheirEchoes_EndsWhereTheBrowserIs()
+        {
+            FakeScanRunQueries queries = FakeScanRunQueries.Returning(SampleScanRuns.PageOf(14, CompletedRun(1, 4)));
+            HeldNavigationManager navigation = new HeldNavigationManager();
+            using (BunitContext context = HeldPageContext(queries, navigation))
+            {
+                IRenderedComponent<ScanActivity> page = context.Render<ScanActivity>();
+                page.WaitForState(() => Rows(page).Count == 1 && page.FindAll(".fluent-skeleton").Count == 0);
+
+                Press(page, "Running");
+                page.WaitForState(() => queries.ListCalls == 2);
+                Press(page, "Failed");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await context.Renderer.Dispatcher.InvokeAsync(() => navigation.FollowLink("/scans?repo=2"));
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(new Uri(navigation.Uri).PathAndQuery, Is.EqualTo("/scans?status=Running&status=Failed"));
+                    Assert.That(navigation.Held, Is.Empty);
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.Null);
+                    Assert.That(queries.LastFilter?.Statuses, Is.EqualTo(new[] { ScanRunStatus.Running, ScanRunStatus.Failed }));
+                    Assert.That(PressedChips(page), Is.EqualTo(new[] { "Running", "Failed" }));
+                    Assert.That(SelectedOption(page), Is.EqualTo("All repositories"));
                 }
             }
         }
@@ -1054,6 +1082,21 @@ namespace Dashboard.Tests.Components
             context.Services.AddSingleton<TimeProvider>(clock);
             context.Services.AddSingleton<ILogger<ScanActivity>>(logger);
             state = context.AddBunitPersistentComponentState();
+            FluentTestContext.UseInteractiveServer(context);
+            return context;
+        }
+
+        // PageContext's services with a navigation manager that holds the page's address updates back, as a circuit does
+        // until the browser answers. Registered after bUnit's own, so the page and its query values both take it (Issue
+        // 4a design, decision 11).
+        private static BunitContext HeldPageContext(FakeScanRunQueries queries, HeldNavigationManager navigation)
+        {
+            BunitContext context = FluentTestContext.Create();
+            context.Services.AddSingleton<NavigationManager>(navigation);
+            context.Services.AddSingleton<IScanRunQueries>(queries);
+            context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
+            context.Services.AddSingleton<ILogger<ScanActivity>>(new FakeLogger<ScanActivity>());
+            context.AddBunitPersistentComponentState();
             FluentTestContext.UseInteractiveServer(context);
             return context;
         }

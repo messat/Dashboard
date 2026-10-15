@@ -65,40 +65,40 @@ namespace Dashboard.Tests.Components
             }
         }
 
-        // The page asked again at the address it opened at, which it never wrote, while its write is still on its way: not
-        // an echo, and the write is still known when it comes back
+        // The nav item clicked once the page's write has come back: the bare address, where the page opened, was never
+        // written, so it is no echo and the page takes its filters
         [Test]
         public void IsOwnEcho_AnAddressNeverWritten_IsNotAnEcho()
         {
             HeldNavigationManager navigation = new HeldNavigationManager();
             FilterAddress address = new FilterAddress(navigation);
             address.Write(A);
-
-            bool atTheStart = address.IsOwnEcho();
             navigation.ReleaseNext();
             bool atA = address.IsOwnEcho();
 
+            navigation.FollowLink("/scans");
+            bool atTheBareAddress = address.IsOwnEcho();
+
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(atTheStart, Is.False);
                 Assert.That(atA, Is.True);
+                Assert.That(atTheBareAddress, Is.False);
             }
         }
 
-        // A link or the nav item followed while the page's own writes are still coming back: it is not mistaken for an
-        // echo, so the page takes its filters, and the echoes after it are still known (Review Focus 1). The link is
-        // navigated to before the writes only so that it is released first: the held manager releases in the order
-        // navigated, and the writes are made at the same address either way, since the link has not yet come back.
+        // A link, the nav item or Back used while the page's own writes are still on their way: the browser applied it
+        // first, so it arrives first and is no echo, and the writes still on their way land after it, where the browser
+        // ends. They are forgotten, so the page takes each as it arrives, as it would a link, and follows the browser
+        // (Review Focus 1; decision 9).
         [Test]
-        public void IsOwnEcho_ALinkBetweenEchoes_IsNotAnEchoAndKeepsTheRest()
+        public void IsOwnEcho_ALinkBetweenEchoes_IsNotAnEchoAndForgetsTheRest()
         {
             HeldNavigationManager navigation = new HeldNavigationManager();
             FilterAddress address = new FilterAddress(navigation);
-            navigation.NavigateTo("/scans?repo=2");
             address.Write(A);
             address.Write(B);
 
-            navigation.ReleaseNext();
+            navigation.FollowLink("/scans?repo=2");
             bool atTheLink = address.IsOwnEcho();
             navigation.ReleaseNext();
             bool atA = address.IsOwnEcho();
@@ -108,8 +108,8 @@ namespace Dashboard.Tests.Components
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(atTheLink, Is.False);
-                Assert.That(atA, Is.True);
-                Assert.That(atB, Is.True);
+                Assert.That(atA, Is.False);
+                Assert.That(atB, Is.False);
             }
         }
 
@@ -141,28 +141,40 @@ namespace Dashboard.Tests.Components
             Assert.That(navigation.Held, Is.EqualTo(new[] { "http://localhost/scans?status=Running", "http://localhost/scans" }));
         }
 
-        // Only a write whose echo never comes stays remembered, and at most twenty are: the oldest goes first (decision 10)
+        // Only a write whose echo never comes stays remembered, and at most twenty are: the oldest goes first (decision 10).
+        // Each address is asked about after its own twenty-one writes, since asking at an address not remembered forgets
+        // the rest (decision 9): at the first, it is no longer known; at the second, with the first passed over, it is.
         [Test]
         public void Write_PastTwentyRemembered_ForgetsTheOldest()
         {
-            HeldNavigationManager navigation = new HeldNavigationManager();
+            FilterAddress first = WrittenPastTheCap(out HeldNavigationManager firstNavigation);
+            firstNavigation.ReleaseNext();
+            bool atTheFirst = first.IsOwnEcho();
+
+            FilterAddress second = WrittenPastTheCap(out HeldNavigationManager secondNavigation);
+            secondNavigation.ReleaseNext();
+            secondNavigation.ReleaseNext();
+            bool atTheSecond = second.IsOwnEcho();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(firstNavigation.Held, Has.Count.EqualTo(FilterAddress.Remembered));
+                Assert.That(atTheFirst, Is.False);
+                Assert.That(atTheSecond, Is.True);
+            }
+        }
+
+        // One more write than are remembered, each to its own address, none yet come back
+        private static FilterAddress WrittenPastTheCap(out HeldNavigationManager navigation)
+        {
+            navigation = new HeldNavigationManager();
             FilterAddress address = new FilterAddress(navigation);
             foreach (int repositoryId in Enumerable.Range(1, FilterAddress.Remembered + 1))
             {
                 address.Write(new Dictionary<string, object?> { ["repo"] = repositoryId });
             }
 
-            navigation.ReleaseNext();
-            bool atTheFirst = address.IsOwnEcho();
-            navigation.ReleaseNext();
-            bool atTheSecond = address.IsOwnEcho();
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(navigation.Held, Has.Count.EqualTo(FilterAddress.Remembered - 1));
-                Assert.That(atTheFirst, Is.False);
-                Assert.That(atTheSecond, Is.True);
-            }
+            return address;
         }
 
         // The query Scan activity writes for these statuses: no repository, and no status key when none is given
