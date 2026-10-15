@@ -1,8 +1,10 @@
 /* Findings.dc.html (Issue 5 design, decisions 15 to 21 and 25 to 32), from Fluent's tokens and tokens.css only, as
    ScanActivity.razor.css. The severity and status badges are SeverityBadge's and FindingStatusBadge's (decisions 16 and 21). */
 
-/* Beside the filters, 12 px muted */
+/* A line of its own under the toolbar, 12 px muted (decision 28). The page header leaves 24 px below it, and the mockup puts
+   16 px between the toolbar and the count and between the count and the grid, so the count pulls up by 8. */
 .count {
+    margin: calc(var(--spacingVerticalS) * -1) 0 var(--spacingVerticalL);
     font-size: var(--fontSizeBase200);
     line-height: var(--lineHeightBase200);
     color: var(--colorNeutralForeground3);

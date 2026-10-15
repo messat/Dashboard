@@ -90,12 +90,16 @@
             <a class="clear-filters" href="/findings">Clear filters</a>
         }
 
-        @if (CountText() is string count)
-        {
-            <span class="count">@count</span>
-        }
     </Filters>
 </PageHeader>
+
+@* The count is a line of its own under the toolbar, as Findings.dc.html draws it, and not the toolbar's last item, where it
+   ended up at the end of a wrapped row: "41 findings", or "25 findings, filtered from 41" (decision 28). Above the bars and
+   the grid, whichever of them is shown. *@
+@if (CountText() is string count)
+{
+    <p class="count">@count</p>
+}
 
 @* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page (decision 33).
    The space goes on the bar, as on Scan activity. *@
@@ -276,9 +280,10 @@ else if (_page is not null || !_live.Failed)
 
     public sealed record PersistedState(FindingPage? Page, IReadOnlyList<RepositoryOption>? Repositories, bool ReadFailed);
 
-    // What one read gives the page: the page of findings, the repository list read beside it, and the filter it was read with,
-    // for the count and for choosing the empty state (decisions 28 and 32)
-    private sealed record FindingsRead(FindingPage Page, IReadOnlyList<RepositoryOption> Repositories, FindingFilter Filter);
+    // What one read gives the page: the page of findings, the repository list read beside it, the filter it was read with, for
+    // the count and for choosing the empty state (decisions 28 and 32), and the index of the page it ended on, which is not the
+    // paginator's when the findings have shrunk by a page since the page was chosen (decision 30)
+    private sealed record FindingsRead(FindingPage Page, IReadOnlyList<RepositoryOption> Repositories, FindingFilter Filter, int PageIndex);
 
     // The "All repositories" option's value: not a number, so it never names a repository
     private const string AllRepositories = "";
@@ -393,7 +398,7 @@ else if (_page is not null || !_live.Failed)
         // (decision 33). Logged by the page, so the lines keep its logger category (Issue 4a design, decision 3).
         _live = new LiveReader<FindingsRead>(
             ReadPageAsync,
-            read => SetPageAsync(read.Page, read.Repositories, read.Filter),
+            read => SetPageAsync(read.Page, read.Repositories, read.Filter, read.PageIndex),
             exception => Logger.LogError(exception, "Could not read the scan database for the Findings page"),
             () => Logger.LogInformation("The Findings page can read the scan database again"));
         _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
@@ -413,7 +418,7 @@ else if (_page is not null || !_live.Failed)
             if (restored.Page is not null)
             {
                 IReadOnlyList<RepositoryOption> repositories = restored.Repositories ?? Array.Empty<RepositoryOption>();
-                await SetPageAsync(restored.Page, repositories, FilterFor(repositories));
+                await SetPageAsync(restored.Page, repositories, FilterFor(repositories), _pagination.CurrentPageIndex);
             }
 
             return;
@@ -598,18 +603,44 @@ else if (_page is not null || !_live.Failed)
     {
         IReadOnlyList<RepositoryOption> repositories = await Queries.ListRepositoriesAsync(cancellationToken);
         FindingFilter filter = FilterFor(repositories);
-        FindingPage page = await Queries.ListAsync(filter, _pagination.CurrentPageIndex * PageSize, PageSize, cancellationToken);
-        return new FindingsRead(page, repositories, filter);
+        int pageIndex = _pagination.CurrentPageIndex;
+        FindingPage page = await Queries.ListAsync(filter, pageIndex * PageSize, PageSize, cancellationToken);
+
+        // Fewer findings match than a page back, since a scan resolved some or the filter's findings moved on: the page asked for
+        // is past the last, and comes back with no rows although some match. Fluent's paginator moves its own index to the last
+        // page when the total falls, but nothing reads that page, so the grid would stand empty until the next re-read. The
+        // same read goes on to the last page instead. Once only: a page read there that is still empty is a race with the next
+        // scan, which the next re-read settles. The index is handed back with the answer rather than set here, since an answer
+        // overtaken by a newer read is dropped, and must not move the paginator under the newer read (decision 30).
+        if (page.Rows.Count == 0 && page.MatchingCount > 0)
+        {
+            int lastPageIndex = (page.MatchingCount - 1) / PageSize;
+            if (pageIndex > lastPageIndex)
+            {
+                pageIndex = lastPageIndex;
+                page = await Queries.ListAsync(filter, pageIndex * PageSize, PageSize, cancellationToken);
+            }
+        }
+
+        return new FindingsRead(page, repositories, filter, pageIndex);
     }
 
     // Every place the rows change goes through here, the read and the state restored from prerendering, so the twins always
     // match the repository list and the paginator always knows how many findings match
-    private async Task SetPageAsync(FindingPage page, IReadOnlyList<RepositoryOption> repositories, FindingFilter filter)
+    private async Task SetPageAsync(FindingPage page, IReadOnlyList<RepositoryOption> repositories, FindingFilter filter, int pageIndex)
     {
         _page = page;
         _repositories = repositories;
         _twins = RepositoryLabel.Twins(repositories.Select(repository => (repository.Id, repository.Name, repository.ProjectName)));
         _readFilter = filter;
+
+        // The page the rows are of, which the read moved back when the one chosen was gone. Before the total, so the paginator
+        // never shows a page the rows are not.
+        if (pageIndex != _pagination.CurrentPageIndex)
+        {
+            await _pagination.SetCurrentPageIndexAsync(pageIndex);
+        }
+
         await _pagination.SetTotalItemCountAsync(page.MatchingCount);
     }
 

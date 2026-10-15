@@ -113,6 +113,62 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // The count is a line of its own under the toolbar, as Findings.dc.html draws it, and not the toolbar's last item, where
+        // it ended up at the end of a wrapped row: directly after the page header, before the bars and the grid, in every state
+        // that has one (decision 28)
+        [Test]
+        public void Render_PutsTheCountOnItsOwnLineUnderTheToolbar()
+        {
+            TaskCompletionSource<FindingPage> read = new TaskCompletionSource<FindingPage>();
+            using (BunitContext context = PageContext(new FakeFindingQueries(() => read.Task), out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = Open(context, "/findings");
+
+                IElement whileReading = page.Find(".page-header + .count");
+                string readingText = whileReading.TextContent;
+                IElement? readingInToolbar = page.Find(".toolbar").QuerySelector(".count");
+                IElement? readingNext = whileReading.NextElementSibling;
+
+                read.SetResult(new FindingPage(Rows(3), 3, 41));
+                page.WaitForState(() => Rows(page).Count == 3 && page.FindAll(".fluent-skeleton").Count == 0);
+
+                IElement afterRead = page.Find(".page-header + .count");
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(readingText, Is.EqualTo("Reading the scan database"));
+                    Assert.That(readingInToolbar, Is.Null);
+                    Assert.That(readingNext?.ClassName, Does.StartWith("grid"));
+                    Assert.That(afterRead.TextContent, Is.EqualTo("3 findings, filtered from 41"));
+                    Assert.That(page.Find(".toolbar").QuerySelector(".count"), Is.Null);
+                    Assert.That(afterRead.NextElementSibling?.ClassName, Does.StartWith("grid"));
+                    Assert.That(page.FindAll(".count"), Has.Count.EqualTo(1));
+                }
+            }
+        }
+
+        // With the error bar shown, the count still comes first, above the bar (a re-read that failed keeps its rows); and when
+        // the first read failed there is no count (decision 28)
+        [Test]
+        public void Render_WithTheErrorBar_KeepsTheCountAboveIt()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(3), 3, 3)),
+                () => throw new InvalidOperationException("The database went away"));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 3);
+
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(page.Find(".page-header + .count").TextContent, Is.EqualTo("3 findings"));
+                    Assert.That(page.Find(".page-header + .count").NextElementSibling?.ClassName, Is.EqualTo("bars"));
+                }
+            }
+        }
+
         // FindingsEmpty.dc.html: no findings at all, or none open with the default filters (decision 32). The number is the
         // repository list's, and the two status words link to their own status.
         [TestCase(1, 0, "1 scanned repository", "0 findings")]
@@ -1162,6 +1218,98 @@ namespace Dashboard.Tests.Components
                     Assert.That(queries.LastTake, Is.EqualTo(50));
                     Assert.That(Names(page), Is.EqualTo(new[] { "Power Platform ALM" }));
                     Assert.That(PaginatorText(page), Is.EqualTo("Page 2 of 2"));
+                }
+            }
+        }
+
+        // A re-read can find fewer findings than a page back: Open is the default filter and shrinks whenever a scan resolves
+        // some. On page 2 of 51 matching, the re-read finds 50 and nothing on page 2. Fluent's paginator moves its own index to
+        // the last page when the total falls, but nothing reads that page, so the grid stood empty ("No data to show.") until
+        // the next re-read. The same read now goes on to the last page (decision 30).
+        [Test]
+        public async Task ReRead_ThatEmptiesTheCurrentPage_ReadsTheLastPageInTheSameRead()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(50), 51, 57)),
+                () => Task.FromResult(new FindingPage(new[] { SampleFindings.Row(1, 2, Severity.Low) }, 51, 57)),
+                () => Task.FromResult(new FindingPage(Array.Empty<FindingRow>(), 50, 57)),
+                () => Task.FromResult(new FindingPage(Rows(50), 50, 57)));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 50);
+                NextPage(page);
+                page.WaitForState(() => Rows(page).Count == 1 && PaginatorText(page) == "Page 2 of 2");
+
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => queries.ListCalls >= 3);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(Rows(page), Has.Count.EqualTo(50));
+                    Assert.That(TextOf(page), Does.Not.Contain("No data to show"));
+                    Assert.That(page.Find(".count").TextContent, Is.EqualTo("50 findings, filtered from 57"));
+                    Assert.That(page.FindAll(".fluent-paginator"), Is.Empty);
+                    Assert.That(queries.LastSkip, Is.Zero);
+                    Assert.That(queries.ListCalls, Is.EqualTo(4), "The re-read read the page that was gone, and the last page, and nothing more");
+                }
+            }
+        }
+
+        // The same with pages left: on page 3 of 120 matching the re-read finds 60, so the last page is 2, and the paginator
+        // and the rows say so
+        [Test]
+        public async Task ReRead_ThatLeavesFewerPages_ReadsTheNewLastPage()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(50), 120, 130)),
+                () => Task.FromResult(new FindingPage(Rows(50), 120, 130)),
+                () => Task.FromResult(new FindingPage(Rows(20), 120, 130)),
+                () => Task.FromResult(new FindingPage(Array.Empty<FindingRow>(), 60, 70)),
+                () => Task.FromResult(new FindingPage(new[] { SampleFindings.Row(1, 2, Severity.Low) }, 60, 70)));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 50);
+                NextPage(page);
+                page.WaitForState(() => queries.ListCalls == 2 && PaginatorText(page) == "Page 2 of 3");
+                NextPage(page);
+                page.WaitForState(() => Rows(page).Count == 20 && PaginatorText(page) == "Page 3 of 3");
+
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => queries.ListCalls >= 4);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(Rows(page), Has.Count.EqualTo(1));
+                    Assert.That(PaginatorText(page), Is.EqualTo("Page 2 of 2"));
+                    Assert.That(page.Find(".count").TextContent, Is.EqualTo("60 findings, filtered from 70"));
+                    Assert.That(queries.LastSkip, Is.EqualTo(50));
+                    Assert.That(queries.ListCalls, Is.EqualTo(5));
+                }
+            }
+        }
+
+        // A re-read that finds nothing at all matching has no last page to go to: it shows the empty state from the one read
+        [Test]
+        public async Task ReRead_ThatFindsNothingMatching_ReadsOnceAndShowsTheEmptyState()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries(
+                () => Task.FromResult(new FindingPage(Rows(3), 3, 3)),
+                () => Task.FromResult(new FindingPage(Array.Empty<FindingRow>(), 0, 3)));
+            using (BunitContext context = PageContext(queries, out FakeTimeProvider clock, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 3);
+
+                clock.Advance(Findings.ReReadInterval);
+                page.WaitForState(() => queries.ListCalls >= 2);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(page.Find(".panel h2").TextContent, Is.EqualTo("No open findings"));
+                    Assert.That(page.Find(".count").TextContent, Is.EqualTo("0 findings, filtered from 3"));
+                    Assert.That(queries.ListCalls, Is.EqualTo(2));
                 }
             }
         }
