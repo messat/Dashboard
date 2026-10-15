@@ -7,6 +7,7 @@ using AngleSharp.Dom;
 using Bunit;
 using Bunit.TestDoubles;
 using Dashboard.Components.Pages;
+using Dashboard.Components.Shared;
 using Dashboard.Data;
 using Dashboard.Tests.Data;
 using Microsoft.AspNetCore.Components;
@@ -1129,6 +1130,108 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // The finding's page goes back to this list as the person last left it, so the page keeps its address in a per-circuit
+        // service (Issue 5 design, decision 35). Opened at an address, it is that address, relative to the base.
+        [TestCase("/findings", "/findings")]
+        [TestCase("/findings?repo=3&severity=High&status=Resolved&q=abc", "/findings?repo=3&severity=High&status=Resolved&q=abc")]
+        [TestCase("/findings?severity=1&status=nonsense", "/findings?severity=1&status=nonsense")]
+        public void Open_RemembersItsAddress(string address, string expected)
+        {
+            using (BunitContext context = PageContext(FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 3))), out _, out _, out _))
+            {
+                WhenRead(context, address, 1);
+
+                Assert.That(context.Services.GetRequiredService<FindingsListAddress>().Address, Is.EqualTo(expected));
+            }
+        }
+
+        // A filter changed on the page writes a new address, which is the one to go back to
+        [Test]
+        public void Filter_Changed_RemembersTheNewAddress()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == 2);
+                string afterCritical = context.Services.GetRequiredService<FindingsListAddress>().Address;
+                Press(StatusButtons(page), "All");
+                page.WaitForState(() => queries.ListCalls == 3);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(afterCritical, Is.EqualTo("/findings?severity=Critical"));
+                    Assert.That(context.Services.GetRequiredService<FindingsListAddress>().Address, Is.EqualTo("/findings?severity=Critical&status=All"));
+                }
+            }
+        }
+
+        // Pressing a chip off again goes back to the bare address, which is the one remembered
+        [Test]
+        public void Filter_ChangedBackToTheDefaults_RemembersTheBareAddress()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings", 1);
+
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == 2);
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == 3);
+
+                Assert.That(context.Services.GetRequiredService<FindingsListAddress>().Address, Is.EqualTo("/findings"));
+            }
+        }
+
+        // The nav item or Clear filters used while filtered is where the person is now, whatever the page wrote before
+        [Test]
+        public void Navigate_ToTheBarePage_RemembersTheBareAddress()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 3)));
+            using (BunitContext context = PageContext(queries, out _, out _, out _))
+            {
+                IRenderedComponent<Findings> page = WhenRead(context, "/findings?repo=3&severity=High", 1);
+                string opened = context.Services.GetRequiredService<FindingsListAddress>().Address;
+
+                context.Services.GetRequiredService<NavigationManager>().NavigateTo("/findings");
+                page.WaitForState(() => queries.ListCalls == 2);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(opened, Is.EqualTo("/findings?repo=3&severity=High"));
+                    Assert.That(context.Services.GetRequiredService<FindingsListAddress>().Address, Is.EqualTo("/findings"));
+                }
+            }
+        }
+
+        // Clicks faster than the address updates come back, as in a circuit: the address to go back to is the last one written,
+        // which the browser ends on, though neither write has come back yet
+        [Test]
+        public void Filters_ClickedFasterThanTheirEchoes_RememberTheLastWrite()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.Returning(SampleFindings.PageOf(41, SampleFindings.Row(1, 4)));
+            HeldNavigationManager navigation = new HeldNavigationManager("/findings");
+            using (BunitContext context = HeldPageContext(queries, navigation))
+            {
+                IRenderedComponent<Findings> page = context.Render<Findings>();
+                page.WaitForState(() => Rows(page).Count == 1 && page.FindAll(".fluent-skeleton").Count == 0);
+
+                Press(SeverityChips(page), "Critical");
+                page.WaitForState(() => queries.ListCalls == 2);
+                Press(TypeChips(page), "Package");
+                page.WaitForState(() => queries.ListCalls == 3);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(navigation.Held, Has.Count.EqualTo(2), "Neither write has come back");
+                    Assert.That(context.Services.GetRequiredService<FindingsListAddress>().Address, Is.EqualTo("/findings?severity=Critical&type=Package"));
+                }
+            }
+        }
+
         // Filter clicks faster than the page's own address updates come back, as in a circuit: Critical, then Package, the
         // first echo, then Resolved, and the other echoes. Each is the page's own write and is ignored, so all three stand
         // and no echo is read (Issue 4a design, decisions 9 and 11).
@@ -1552,7 +1655,8 @@ namespace Dashboard.Tests.Components
         }
 
         // Fluent's context with the page's services: the queries, a clock at Now that only the test moves, a logger the test
-        // can read, and the persisted component state a test can play prerendering with
+        // can read, the address the finding's page goes back to, and the persisted component state a test can play
+        // prerendering with
         private static BunitContext PageContext(FakeFindingQueries queries, out FakeTimeProvider clock, out FakeLogger<Findings> logger, out BunitPersistentComponentState state)
         {
             BunitContext context = FluentTestContext.Create();
@@ -1561,6 +1665,7 @@ namespace Dashboard.Tests.Components
             context.Services.AddSingleton<IFindingQueries>(queries);
             context.Services.AddSingleton<TimeProvider>(clock);
             context.Services.AddSingleton<ILogger<Findings>>(logger);
+            context.Services.AddSingleton(new FindingsListAddress());
             state = context.AddBunitPersistentComponentState();
             FluentTestContext.UseInteractiveServer(context);
             return context;
@@ -1576,6 +1681,7 @@ namespace Dashboard.Tests.Components
             context.Services.AddSingleton<IFindingQueries>(queries);
             context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
             context.Services.AddSingleton<ILogger<Findings>>(new FakeLogger<Findings>());
+            context.Services.AddSingleton(new FindingsListAddress());
             context.AddBunitPersistentComponentState();
             FluentTestContext.UseInteractiveServer(context);
             return context;

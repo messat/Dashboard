@@ -1,0 +1,308 @@
+/* FindingDetail.dc.html, FindingDetailSuppressed.dc.html, FindingDetailLoading.dc.html and FindingDetailNotFound.dc.html (Issue 5
+   design, decisions 34 to 38), from Fluent's tokens and tokens.css only, as Findings.razor.css. The severity and status badges
+   are SeverityBadge's and FindingStatusBadge's (decisions 16 and 21). */
+
+/* The mockup's column of breadcrumb, header, bar and cards, 20 px apart */
+.finding-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXL);
+}
+
+/* The breadcrumb: "Findings" as a link, a chevron, and the finding's name muted, 13 px in the mockup */
+.breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXS);
+    font-size: var(--fontSizeBase300);
+    line-height: var(--lineHeightBase300);
+}
+
+.breadcrumb ::deep svg {
+    color: var(--colorNeutralForeground3);
+}
+
+.breadcrumb .current {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--colorNeutralForeground3);
+}
+
+/* The read-failed bar, as on the Findings page: its own space is the page's gap */
+.bars ::deep fluent-message-bar {
+    margin: 0;
+}
+
+/* The header: the name and what is known of the finding on the left, the buttons on the right, wrapping when it is narrow */
+.header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalL);
+}
+
+.title-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+    min-width: 0;
+}
+
+.title-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingHorizontalM);
+}
+
+/* 24/32 semibold, as PageHeader's title is. A long name wraps rather than running out of the page. */
+h1 {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--fontSizeBase600);
+    line-height: var(--lineHeightBase600);
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+}
+
+/* A package finding's advisory, muted after the dot (decision 14) */
+h1 .detail {
+    color: var(--colorNeutralForeground3);
+}
+
+/* The second line, muted: the type's icon and label, the number and the two dates */
+.meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    margin: 0;
+    color: var(--colorNeutralForeground3);
+}
+
+.meta .item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXS);
+}
+
+/* The header's buttons, which arrive with the triage tasks, on the right */
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacingHorizontalS);
+}
+
+/* The state bar's note on a line of its own under what happened and the reason, so a reason with no full stop never runs
+   into it (decision 36). A reason is the person's own text, which can be long and have no spaces. */
+.state-note {
+    display: block;
+}
+
+.state-reason {
+    overflow-wrap: anywhere;
+}
+
+/* The cards on the left, History on the right, wrapping below at about 1024 px as the mockup's flex does */
+.body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--spacingHorizontalL);
+}
+
+.main-column {
+    display: flex;
+    flex: 2 1 560px;
+    flex-direction: column;
+    gap: var(--spacingVerticalL);
+    min-width: 0;
+}
+
+.history {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+
+/* A white box, as the Findings page's grid and panels are */
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalM);
+    box-sizing: border-box;
+    padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+}
+
+.card h2 {
+    margin: 0;
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+}
+
+.card h3 {
+    margin: 0;
+    font-size: var(--fontSizeBase300);
+    line-height: var(--lineHeightBase300);
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+}
+
+.card p {
+    margin: 0;
+}
+
+/* A heading and its paragraph, 4 px apart, in What */
+.block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXS);
+}
+
+/* Label and value in two columns, the labels muted, in Where and Evidence */
+.card dl {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: var(--spacingVerticalS) var(--spacingHorizontalL);
+    align-items: center;
+    margin: 0;
+}
+
+.card dt {
+    color: var(--colorNeutralForeground3);
+}
+
+.card dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.muted {
+    color: var(--colorNeutralForeground3);
+}
+
+/* Paths, versions and previews in monospace, as the grid's location is */
+.mono {
+    font-family: var(--fontFamilyMonospace);
+    font-size: var(--fontSizeBase200);
+}
+
+/* One click selects the whole path, in place of a copy button (decision 37) */
+.path {
+    user-select: all;
+}
+
+.card a,
+.not-found a {
+    color: var(--colorBrandForegroundLink);
+}
+
+/* The advisory's link, with the small "opens elsewhere" icon after its name */
+.external a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXS);
+}
+
+/* History: a dot, then what happened and when */
+.history ol {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.history li {
+    display: flex;
+    gap: var(--spacingHorizontalM);
+    padding: var(--spacingVerticalS) 0;
+    border-top: 1px solid var(--colorNeutralStroke2);
+}
+
+.history li:last-child {
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+}
+
+/* Muted, and the brand's colour on the newest event's */
+.dot {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    margin-top: 6px;
+    border-radius: var(--borderRadiusCircular);
+    background-color: var(--colorNeutralForeground3);
+}
+
+.dot.latest {
+    background-color: var(--colorBrandBackground);
+}
+
+.event {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.event-title {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.event-meta,
+.event-reason,
+.history .caption {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* A reason is the person's own text, which can be long and have no spaces */
+.event-reason {
+    overflow-wrap: anywhere;
+}
+
+/* Loading and not found: a panel as tall as the mockups draw them. Loading is the page's own background, with muted text;
+   not found is the white box of the Findings page's empty states. */
+.status-panel {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacingVerticalM);
+    color: var(--colorNeutralForeground3);
+}
+
+.loading {
+    min-height: 480px;
+    font-size: var(--fontSizeBase200);
+}
+
+.not-found {
+    box-sizing: border-box;
+    min-height: 420px;
+    padding: var(--spacingVerticalXXXL) var(--spacingHorizontalXXL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    text-align: center;
+}
+
+/* The heading, 16/22 semibold as the empty states' are */
+.not-found h1 {
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+}
+
+.not-found p {
+    max-width: 440px;
+    margin: 0;
+}

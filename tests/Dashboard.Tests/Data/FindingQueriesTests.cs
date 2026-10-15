@@ -692,6 +692,209 @@ namespace Dashboard.Tests.Data
             }
         }
 
+        // One finding with every column the page draws, and the repository it belongs to (Issue 5 design, decisions 5 and 11).
+        // Every optional column is set, so none is left out of the read; the false positive's end date is in the future, so
+        // its state is Suppressed.
+        [Test]
+        public async Task GetAsync_GivesEveryColumnAndItsRepository()
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                InsertRepositories(database);
+                SampleFindings.Insert(database, new Finding
+                {
+                    Id = 40,
+                    RepositoryId = 4,
+                    ScannerType = ScannerType.Package,
+                    RuleId = "PKG001",
+                    Severity = Severity.Critical,
+                    FilePath = "src/Api/Api.csproj",
+                    LineNumber = 12,
+                    Message = "A known vulnerability was found",
+                    MaskedPreview = "MIIE****",
+                    PackageName = "Newtonsoft.Json",
+                    PackageVersion = "12.0.1",
+                    AdvisoryUrl = "https://github.com/advisories/GHSA-5crp-9r3c-p9vr",
+                    Status = FindingStatus.Suppressed,
+                    FirstSeenUtc = new DateTime(2026, 9, 24, 2, 3, 0, DateTimeKind.Utc),
+                    LastSeenUtc = new DateTime(2026, 10, 14, 2, 0, 0, DateTimeKind.Utc),
+                    ResolvedUtc = new DateTime(2026, 10, 1, 2, 0, 0, DateTimeKind.Utc),
+                    SuppressedUntilUtc = new DateTime(2026, 11, 12, 0, 0, 0, DateTimeKind.Utc),
+                    SuppressedBy = "alice",
+                    SuppressionReason = "Test fixture"
+                });
+
+                FindingDetail? detail = await Queries(database).GetAsync(40, CancellationToken.None);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(detail, Is.Not.Null);
+                    Assert.That(detail?.Id, Is.EqualTo(40));
+                    Assert.That(detail?.Severity, Is.EqualTo(Severity.Critical));
+                    Assert.That(detail?.ScannerType, Is.EqualTo(ScannerType.Package));
+                    Assert.That(detail?.RuleId, Is.EqualTo("PKG001"));
+                    Assert.That(detail?.FilePath, Is.EqualTo("src/Api/Api.csproj"));
+                    Assert.That(detail?.LineNumber, Is.EqualTo(12));
+                    Assert.That(detail?.Message, Is.EqualTo("A known vulnerability was found"));
+                    Assert.That(detail?.MaskedPreview, Is.EqualTo("MIIE****"));
+                    Assert.That(detail?.PackageName, Is.EqualTo("Newtonsoft.Json"));
+                    Assert.That(detail?.PackageVersion, Is.EqualTo("12.0.1"));
+                    Assert.That(detail?.AdvisoryUrl, Is.EqualTo("https://github.com/advisories/GHSA-5crp-9r3c-p9vr"));
+                    Assert.That(detail?.Status, Is.EqualTo(FindingStatus.Suppressed));
+                    Assert.That(detail?.State, Is.EqualTo(FindingState.Suppressed));
+                    Assert.That(detail?.FirstSeenUtc, Is.EqualTo(new DateTime(2026, 9, 24, 2, 3, 0)));
+                    Assert.That(detail?.LastSeenUtc, Is.EqualTo(new DateTime(2026, 10, 14, 2, 0, 0)));
+                    Assert.That(detail?.ResolvedUtc, Is.EqualTo(new DateTime(2026, 10, 1, 2, 0, 0)));
+                    Assert.That(detail?.SuppressedUntilUtc, Is.EqualTo(new DateTime(2026, 11, 12, 0, 0, 0)));
+                    Assert.That(detail?.SuppressedBy, Is.EqualTo("alice"));
+                    Assert.That(detail?.SuppressionReason, Is.EqualTo("Test fixture"));
+                    Assert.That(detail?.RepositoryId, Is.EqualTo(4));
+                    Assert.That(detail?.AzureDevOpsId, Is.EqualTo(Guid.Parse("a10aaa4b-2a48-403e-81dd-8724f07b3f85")));
+                    Assert.That(detail?.ProjectName, Is.EqualTo("Kudos Wall"));
+                    Assert.That(detail?.RepositoryName, Is.EqualTo("ProblemApp"));
+                    Assert.That(detail?.DefaultBranch, Is.EqualTo("main"));
+                    Assert.That(detail?.IsTwin, Is.False);
+                    Assert.That(detail?.Events, Is.Empty);
+                }
+            }
+        }
+
+        // The columns only some findings have come back as null, not as empty text or zero
+        [Test]
+        public async Task GetAsync_ForACodePattern_GivesNullForWhatItDoesNotHave()
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                InsertRepositories(database);
+                Finding finding = SampleFindings.Make(40, 4);
+                finding.LineNumber = null;
+                SampleFindings.Insert(database, finding);
+
+                FindingDetail? detail = await Queries(database).GetAsync(40, CancellationToken.None);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(detail?.LineNumber, Is.Null);
+                    Assert.That(detail?.MaskedPreview, Is.Null);
+                    Assert.That(detail?.PackageName, Is.Null);
+                    Assert.That(detail?.PackageVersion, Is.Null);
+                    Assert.That(detail?.AdvisoryUrl, Is.Null);
+                    Assert.That(detail?.ResolvedUtc, Is.Null);
+                    Assert.That(detail?.SuppressedUntilUtc, Is.Null);
+                    Assert.That(detail?.SuppressedBy, Is.Null);
+                    Assert.That(detail?.SuppressionReason, Is.Null);
+                    Assert.That(detail?.State, Is.EqualTo(FindingState.Open));
+                }
+            }
+        }
+
+        // The state is worked out by the one rule the grid uses, against the injected clock: a false positive whose date is
+        // at or before now is Open (decision 9)
+        [TestCase(FindingStatus.Open, null, FindingState.Open)]
+        [TestCase(FindingStatus.Resolved, null, FindingState.Resolved)]
+        [TestCase(FindingStatus.Suppressed, null, FindingState.Suppressed)]
+        [TestCase(FindingStatus.Suppressed, 1, FindingState.Suppressed)]
+        [TestCase(FindingStatus.Suppressed, 0, FindingState.Open)]
+        [TestCase(FindingStatus.Suppressed, -1, FindingState.Open)]
+        public async Task GetAsync_GivesTheStateByTheClock(FindingStatus status, int? untilDaysFromNow, FindingState expected)
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                InsertRepositories(database);
+                Finding finding = SampleFindings.Make(40, 4, Severity.High, status);
+                finding.SuppressedUntilUtc = untilDaysFromNow is int days ? Now.AddDays(days) : null;
+                finding.SuppressionReason = status == FindingStatus.Suppressed ? "Only runs against the test database" : null;
+                SampleFindings.Insert(database, finding);
+
+                FindingDetail? detail = await Queries(database).GetAsync(40, CancellationToken.None);
+
+                Assert.That(detail?.State, Is.EqualTo(expected));
+            }
+        }
+
+        // Newest OccurredUtc first, and of two at the same moment the highest Id first, so the history never swaps rows
+        // between re-reads (decision 11). The events of another finding are not this finding's.
+        [Test]
+        public async Task GetAsync_GivesEventsNewestFirst()
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                InsertRepositories(database);
+                SampleFindings.Insert(database, SampleFindings.Make(40, 4), SampleFindings.Make(41, 4));
+                SampleFindings.InsertEvents(
+                    database,
+                    new FindingEvent { Id = 3, FindingId = 40, EventType = FindingEventType.Resolved, OccurredUtc = new DateTime(2026, 10, 14, 2, 0, 0, DateTimeKind.Utc), Actor = "scanner" },
+                    new FindingEvent { Id = 1, FindingId = 40, EventType = FindingEventType.Detected, OccurredUtc = new DateTime(2026, 10, 12, 2, 0, 0, DateTimeKind.Utc), Actor = "scanner" },
+                    new FindingEvent { Id = 5, FindingId = 41, EventType = FindingEventType.Detected, OccurredUtc = new DateTime(2026, 10, 15, 2, 0, 0, DateTimeKind.Utc), Actor = "scanner" },
+                    new FindingEvent { Id = 4, FindingId = 40, EventType = FindingEventType.Reopened, OccurredUtc = new DateTime(2026, 10, 14, 2, 0, 0, DateTimeKind.Utc), Actor = "scanner" },
+                    new FindingEvent { Id = 2, FindingId = 40, EventType = FindingEventType.Suppressed, OccurredUtc = new DateTime(2026, 10, 13, 9, 30, 0, DateTimeKind.Utc), Actor = "alice", Detail = "Not a real key" });
+
+                FindingDetail? detail = await Queries(database).GetAsync(40, CancellationToken.None);
+
+                IReadOnlyList<FindingEventRow> events = detail?.Events ?? Array.Empty<FindingEventRow>();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(events.Select(row => row.Id), Is.EqualTo(new[] { 4, 3, 2, 1 }));
+                    Assert.That(events.Select(row => row.EventType), Is.EqualTo(new[] { FindingEventType.Reopened, FindingEventType.Resolved, FindingEventType.Suppressed, FindingEventType.Detected }));
+                    Assert.That(events[2].OccurredUtc, Is.EqualTo(new DateTime(2026, 10, 13, 9, 30, 0)));
+                    Assert.That(events[2].Actor, Is.EqualTo("alice"));
+                    Assert.That(events[2].Detail, Is.EqualTo("Not a real key"));
+                    Assert.That(events[3].Actor, Is.EqualTo("scanner"));
+                    Assert.That(events[3].Detail, Is.Null);
+                }
+            }
+        }
+
+        // A repository is a twin when another has the same name and project, ignoring case, as RepositoryLabel.Twins works
+        // it out for the grid; the same name in another project is not one. Repositories 1 and 6 are the local database's two
+        // victim-repo rows; 7 repeats ProblemApp in capitals, and 8 repeats Kudos-Wall in another project.
+        [TestCase(1, true)]
+        [TestCase(6, true)]
+        [TestCase(4, true)]
+        [TestCase(7, true)]
+        [TestCase(3, false)]
+        [TestCase(8, false)]
+        [TestCase(2, false)]
+        public async Task GetAsync_MarksATwin(int repositoryId, bool expected)
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                InsertRepositories(database);
+                database.Execute("INSERT INTO Repositories (Id, AzureDevOpsId, ProjectName, Name, DefaultBranch) VALUES (7, '2E1C7B55-6F43-4B0B-9C1E-0D2B6B5A7E11', 'KUDOS WALL', 'PROBLEMAPP', 'main')");
+                database.Execute("INSERT INTO Repositories (Id, AzureDevOpsId, ProjectName, Name, DefaultBranch) VALUES (8, '9A7D1E3C-1B52-4C3F-8E67-5F0A2D4B6C80', 'Other Project', 'Kudos-Wall', 'main')");
+                SampleFindings.Insert(database, SampleFindings.Make(40, repositoryId));
+
+                FindingDetail? detail = await Queries(database).GetAsync(40, CancellationToken.None);
+
+                Assert.That(detail?.IsTwin, Is.EqualTo(expected));
+            }
+        }
+
+        // A finding is never deleted, so an Id no finding has is a wrong link, and the page says so (decision 38)
+        [Test]
+        public async Task GetAsync_ForAnUnknownId_IsNull()
+        {
+            using (SqliteTestDatabase database = new SqliteTestDatabase())
+            {
+                InsertRepositories(database);
+                SampleFindings.Insert(database, SampleFindings.Make(40, 4));
+
+                FindingDetail? detail = await Queries(database).GetAsync(9999, CancellationToken.None);
+
+                Assert.That(detail, Is.Null);
+            }
+        }
+
+        // The model never maps the secret's hash or the scanner's fingerprint, and the finding's own page must never be able to
+        // show one: nothing on the record is named for either (decision 5)
+        [Test]
+        public void FindingDetail_HasNoMemberForAHashOrAFingerprint()
+        {
+            IEnumerable<string> names = typeof(FindingDetail).GetProperties().Select(property => property.Name);
+
+            Assert.That(names, Has.None.Matches<string>(name => name.Contains("Hash", StringComparison.OrdinalIgnoreCase) || name.Contains("Fingerprint", StringComparison.OrdinalIgnoreCase)));
+        }
+
         private static FindingQueries Queries(SqliteTestDatabase database)
         {
             return new FindingQueries(database.CreateFactory(), new FakeTimeProvider(new DateTimeOffset(Now)));

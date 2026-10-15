@@ -13,6 +13,7 @@
 @inject ILogger<Findings> Logger
 @inject PersistentComponentState ApplicationState
 @inject NavigationManager Navigation
+@inject FindingsListAddress ListAddress
 
 @* Findings.dc.html: every finding the scanner has recorded, worst first, with its type, repository, location, when it was first
    and last seen and its status, filtered by repository, severity, type, status and a search from the URL, 50 findings a page,
@@ -394,6 +395,10 @@ else if (_page is not null || !_live.Failed)
     {
         _address = new FilterAddress(Navigation);
 
+        // Where the person is as the page opens, which the finding's page goes back to (Issue 5 design, decision 35). Before
+        // the first read, which can take a while, so a person who leaves in that time is still remembered.
+        ListAddress.Remember(Navigation.ToBaseRelativePath(Navigation.Uri));
+
         // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
         // (decision 33). Logged by the page, so the lines keep its logger category (Issue 4a design, decision 3).
         _live = new LiveReader<FindingsRead>(
@@ -442,6 +447,10 @@ else if (_page is not null || !_live.Failed)
         {
             return;
         }
+
+        // Not the page's own write, so a link, the nav item or Clear filters: this is where the person is now, whatever the
+        // page wrote before, and the address the finding's page goes back to (Issue 5 design, decision 35)
+        ListAddress.Remember(Navigation.ToBaseRelativePath(Navigation.Uri));
 
         FindingFilter fromUrl = FilterFromUrl();
         if (Same(fromUrl, _filter))
@@ -585,7 +594,13 @@ else if (_page is not null || !_live.Failed)
             // Focus 2). In place of the last history entry, so Back leaves the page rather than undoing filters one by one
             // (decision 27); and not at all when the browser is already on its way to this address (Issue 4a design,
             // decision 9).
-            _address.Write(QueryFor(filter));
+            Dictionary<string, object?> query = QueryFor(filter);
+            _address.Write(query);
+
+            // The address just written, which the browser ends on and which Navigation.Uri does not hold until it answers, so
+            // it is worked out the way FilterAddress worked it out; relative to the base, as the finding's page keeps it. Also
+            // when the write was skipped as the browser's own destination: it is the same address then.
+            ListAddress.Remember(Navigation.ToBaseRelativePath(Navigation.GetUriWithQueryParameters(query)));
         }
 
         await _live.ReadAsync();

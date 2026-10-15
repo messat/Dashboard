@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Azure.Storage.Queues;
 using Dashboard.Components;
+using Dashboard.Components.Shared;
 using Dashboard.Configuration;
 using Dashboard.Data;
 using Dashboard.Logging;
@@ -190,6 +191,9 @@ namespace Dashboard
             builder.Services.AddSingleton<IScanRunQueries, ScanRunQueries>();
             // The Findings page's read, the same way, and it reads the clock registered below (Issue 5 design, decision 11)
             builder.Services.AddSingleton<IFindingQueries, FindingQueries>();
+            // The address a finding's page goes back to, kept for each circuit: a circuit is a browser tab, and each tab has
+            // its own list as the person last left it (Issue 5 design, decision 35)
+            builder.Services.AddScoped<FindingsListAddress>();
 
             // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32). Also the
             // clock a false positive's state is judged against (Issue 5 design, decision 9).

@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dashboard.Components.Pages;
+using Dashboard.Components.Shared;
 using Dashboard.Data;
 using Dashboard.Queue;
 using Dashboard.Tests.Data;
@@ -507,6 +508,102 @@ namespace Dashboard.Tests
             }
         }
 
+        // A finding's own page as served holds its name, its cards and no renderer error, from the fake finding queries (Issue 5
+        // design, decisions 34 to 38)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesAFindingsPage()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/findings/40")));
+
+            string page = BodyOf(result, "/findings/40");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings/40"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Match(@"<h1[^>]*>SQL built from strings"));
+                Assert.That(page, Does.Contain("Finding 40"));
+                Assert.That(page, Does.Contain("ProblemApp"));
+                Assert.That(page, Does.Contain("Why it matters"));
+                Assert.That(page, Does.Contain("Newest first. Times are UTC in the tooltip."));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read is the path that streams: the spinner first, then the finding, in the same response, with the spinner,
+        // the badges and the links first drawn in the streamed update (Issue 5 design, decision 38)
+        [Test]
+        public async Task RunAsync_WhenTheFindingReadIsSlow_StreamsTheSpinnerThenTheFinding()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeFindingQueries slow = new FakeFindingQueries().WithDetails(async _ =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return SampleFindings.Detail(40, 4, Severity.Critical);
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFindingQueries(Fakes(result, "/findings/40"), slow)));
+
+            string page = BodyOf(result, "/findings/40");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings/40"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(page, Does.Match(@"<h1[^>]*>SQL built from strings"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("SQL built from strings", StringComparison.Ordinal)));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // An Id no finding has is served as the page that says so, first drawn in the streamed update when the read is slow
+        [Test]
+        public async Task RunAsync_WhenTheFindingIsUnknown_ServesNotFound()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeFindingQueries slow = new FakeFindingQueries().WithDetails(async _ =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return null;
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFindingQueries(Fakes(result, "/findings/9999"), slow)));
+
+            string page = BodyOf(result, "/findings/9999");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings/9999"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("No finding with ID 9999"));
+                Assert.That(page, Does.Contain("Back to Findings"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // The address the finding's page goes back to is one per circuit, since each person has their own list in their own
+        // tab: the same within a circuit and not shared between two (Issue 5 design, decision 35)
+        [Test]
+        public void CreateBuilder_RegistersFindingsListAddressPerCircuit()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                using (IServiceScope first = app.Services.CreateScope())
+                using (IServiceScope second = app.Services.CreateScope())
+                {
+                    FindingsListAddress inFirst = first.ServiceProvider.GetRequiredService<FindingsListAddress>();
+
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(first.ServiceProvider.GetRequiredService<FindingsListAddress>(), Is.SameAs(inFirst));
+                        Assert.That(second.ServiceProvider.GetRequiredService<FindingsListAddress>(), Is.Not.SameAs(inFirst));
+                    }
+                }
+            }
+        }
+
         // Scan now sends through the one QueueClient, and the page's button shares one ScanNow (Issue 3 design,
         // decision 19)
         [Test]
@@ -771,7 +868,7 @@ namespace Dashboard.Tests
                 services.AddSingleton<IRepositoryQueries>(queries);
                 services.AddSingleton<IRepositoryListQueries>(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries()));
                 services.AddSingleton<IScanRunQueries>(FakeScanRunQueries.Returning(TwoRuns()));
-                services.AddSingleton<IFindingQueries>(FakeFindingQueries.Returning(TwoFindings()));
+                services.AddSingleton<IFindingQueries>(FakeFindingQueries.Returning(TwoFindings()).WithDetail(SampleFindings.Detail(40, 4, Severity.Critical)));
             };
         }
 
@@ -826,7 +923,13 @@ namespace Dashboard.Tests
         // The Findings page as served, decoded, or the probe's own failure when it was not fetched
         private static string FindingsBody(ProbeResult result)
         {
-            return result.Bodies.TryGetValue("/findings", out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
+            return BodyOf(result, "/findings");
+        }
+
+        // The page at this path as served, decoded, or the probe's own failure when it was not fetched
+        private static string BodyOf(ProbeResult result, string path)
+        {
+            return result.Bodies.TryGetValue(path, out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
         }
 
         // Two findings of the sample repositories: ProblemApp's Critical code pattern and DynamicsWorkbench's Low secret, the

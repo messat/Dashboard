@@ -16,5 +16,9 @@ namespace Dashboard.Data
         // Every repository, with or without findings, by name, then project, then Azure DevOps ID, as Repositories and Scan
         // activity list them (decision 11)
         Task<IReadOnlyList<RepositoryOption>> ListRepositoriesAsync(CancellationToken cancellationToken);
+
+        // One finding with its repository and its events, the newest OccurredUtc first, then the highest Id, or null when no
+        // finding has this Id: a finding is never deleted, so null means the link was wrong (decisions 11 and 38)
+        Task<FindingDetail?> GetAsync(int id, CancellationToken cancellationToken);
     }
 }

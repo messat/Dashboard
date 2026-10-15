@@ -131,6 +131,85 @@ namespace Dashboard.Data
             }
         }
 
+        // One finding for its own page: every column, the repository it belongs to, whether another repository has the same
+        // name and project, and its events (decision 11). Null for an Id no finding has: a finding is never deleted, so that
+        // is a wrong link (decision 38).
+        public async Task<FindingDetail?> GetAsync(int id, CancellationToken cancellationToken)
+        {
+            // One reading of the clock, so the state is judged at the instant of the read, as a grid row's is
+            DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
+
+            using (DashboardDbContext context = await _contextFactory.CreateDbContextAsync(cancellationToken))
+            {
+                // The finding and its repository by the same LINQ join the grid uses, since the model has no navigation
+                // between them (DASH-ADR-001). Every mapped column comes with the finding, and Fingerprint and SecretHash
+                // are not mapped (decision 5).
+                StoredDetail? stored = await context.Findings.AsNoTracking()
+                    .Where(finding => finding.Id == id)
+                    .Join(
+                        context.Repositories.AsNoTracking(),
+                        finding => finding.RepositoryId,
+                        repository => repository.Id,
+                        (finding, repository) => new StoredDetail(finding, repository))
+                    .SingleOrDefaultAsync(cancellationToken);
+
+                if (stored is null)
+                {
+                    return null;
+                }
+
+                Finding found = stored.Finding;
+                Repository owner = stored.Repository;
+
+                // A twin is another repository with the same name and project, ignoring case, as RepositoryLabel.Twins
+                // works it out for the grid. Both sides are upper-cased, so SQLite, which compares text exactly, and SQL
+                // Server, whose default collation ignores case, agree.
+                string name = owner.Name.ToUpperInvariant();
+                string project = owner.ProjectName.ToUpperInvariant();
+                bool isTwin = await context.Repositories.AsNoTracking()
+                    .AnyAsync(
+                        other => other.Id != owner.Id && other.Name.ToUpper() == name && other.ProjectName.ToUpper() == project,
+                        cancellationToken);
+
+                // Newest first, and the highest Id of two at the same moment, so the history never swaps rows between
+                // re-reads (decision 11). The scan that caused an event is not shown, so it is not read.
+                List<FindingEventRow> events = await context.FindingEvents.AsNoTracking()
+                    .Where(findingEvent => findingEvent.FindingId == id)
+                    .OrderByDescending(findingEvent => findingEvent.OccurredUtc)
+                    .ThenByDescending(findingEvent => findingEvent.Id)
+                    .Select(findingEvent => new FindingEventRow(findingEvent.Id, findingEvent.EventType, findingEvent.OccurredUtc, findingEvent.Actor, findingEvent.Detail))
+                    .ToListAsync(cancellationToken);
+
+                return new FindingDetail(
+                    found.Id,
+                    found.Severity,
+                    found.ScannerType,
+                    found.RuleId,
+                    found.FilePath,
+                    found.LineNumber,
+                    found.Message,
+                    found.MaskedPreview,
+                    found.PackageName,
+                    found.PackageVersion,
+                    found.AdvisoryUrl,
+                    found.Status,
+                    FindingStates.Of(found.Status, found.SuppressedUntilUtc, nowUtc),
+                    found.FirstSeenUtc,
+                    found.LastSeenUtc,
+                    found.ResolvedUtc,
+                    found.SuppressedUntilUtc,
+                    found.SuppressedBy,
+                    found.SuppressionReason,
+                    owner.Id,
+                    owner.AzureDevOpsId,
+                    owner.ProjectName,
+                    owner.Name,
+                    owner.DefaultBranch,
+                    isTwin,
+                    events);
+            }
+        }
+
         // The findings the filter lets through: the one repository if one is chosen, any of the severities and any of the
         // types if any are chosen, the state, and the search (decisions 11 and 26). Severity and type are stored as text,
         // and EF Core applies that conversion to each value in the list.
@@ -194,6 +273,9 @@ namespace Dashboard.Data
                 .Replace("_", LikeEscape + "_", StringComparison.Ordinal)
                 .Replace("[", LikeEscape + "[", StringComparison.Ordinal);
         }
+
+        // A finding and its repository as the database holds them, before the state is worked out and the twin rule applied
+        private sealed record StoredDetail(Finding Finding, Repository Repository);
 
         // One page row as the database holds it, before its state is worked out: the state needs the clock, and EF Core
         // cannot call FindingStates.Of in SQL

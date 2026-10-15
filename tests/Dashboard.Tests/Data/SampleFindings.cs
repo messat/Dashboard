@@ -59,6 +59,56 @@ namespace Dashboard.Tests.Data
                 null);
         }
 
+        // A finding as its own page reads it, of the sample repository with this Id: the same code-pattern finding as Row, first
+        // seen by the 02:00 scan on 2026-10-12 and last seen by the one on 2026-10-14, with the one event every finding has,
+        // Detected by the scanner when it was first seen. Its status follows its state, so a Suppressed one has no end date and
+        // a reason, and a Resolved one the time it was resolved. The times are of Unspecified kind, as SQL Server gives a
+        // datetime2 back. A test changes what it cares about with "with".
+        public static FindingDetail Detail(int id, int repositoryId, Severity severity = Severity.High, FindingState state = FindingState.Open)
+        {
+            Repository repository = SampleRepositories.WithId(repositoryId);
+            DateTime firstSeen = new DateTime(2026, 10, 12, 2, 0, 0, DateTimeKind.Unspecified);
+            DateTime lastSeen = new DateTime(2026, 10, 14, 2, 0, 0, DateTimeKind.Unspecified);
+            return new FindingDetail(
+                id,
+                severity,
+                ScannerType.CodePattern,
+                "CP001",
+                "Data/UserRepository.cs",
+                12,
+                Cp001Message,
+                null,
+                null,
+                null,
+                null,
+                state switch
+                {
+                    FindingState.Suppressed => FindingStatus.Suppressed,
+                    FindingState.Resolved => FindingStatus.Resolved,
+                    _ => FindingStatus.Open
+                },
+                state,
+                firstSeen,
+                lastSeen,
+                state == FindingState.Resolved ? lastSeen : null,
+                null,
+                state == FindingState.Suppressed ? "alice" : null,
+                state == FindingState.Suppressed ? "Not reachable from outside" : null,
+                repository.Id,
+                repository.AzureDevOpsId,
+                repository.ProjectName,
+                repository.Name,
+                repository.DefaultBranch,
+                false,
+                new[] { Event(1, FindingEventType.Detected, firstSeen) });
+        }
+
+        // One line of a finding's history, by the scanner unless a test says who
+        public static FindingEventRow Event(int id, FindingEventType type, DateTime occurredUtc, string actor = "scanner", string? detail = null)
+        {
+            return new FindingEventRow(id, type, occurredUtc, actor, detail);
+        }
+
         // One page holding these rows, all of the findings that match, out of totalCount findings in all. A test that needs
         // more matching findings than the page holds builds the page itself.
         public static FindingPage PageOf(int totalCount, params FindingRow[] rows)
@@ -72,6 +122,17 @@ namespace Dashboard.Tests.Data
             using (DashboardDbContext context = new DashboardDbContext(database.Options))
             {
                 context.Findings.AddRange(findings);
+                context.SaveChanges();
+            }
+        }
+
+        // The events of findings already inserted, saved the same way. The model has no foreign key from an event to its
+        // finding, so SQLite does not ask for one.
+        public static void InsertEvents(SqliteTestDatabase database, params FindingEvent[] events)
+        {
+            using (DashboardDbContext context = new DashboardDbContext(database.Options))
+            {
+                context.FindingEvents.AddRange(events);
                 context.SaveChanges();
             }
         }
