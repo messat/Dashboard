@@ -175,6 +175,31 @@ To check Scan now against the real queue and scanner, by hand. It needs the step
 8. Click Scan now again and do not run the scanner. After 2 minutes the row goes back to the database's state, the button comes back, and an info bar says `The scan of {name} hasn't started yet.` The message is still on the queue: run the scanner to clear it.
 9. Stop Azurite and click Scan now. Within about 15 seconds the row's button comes back, an error bar says `Couldn't send the scan request. The error is in the log.`, and the log holds one Error line, `Scan request for {project}/{repository} was not sent to scan-ondemand within 15 seconds: the queue could not be reached`.
 
+## Triage end to end
+
+To check that the dashboard's three actions and the scanner's reconciliation work together, by hand. It needs what "Scan now end to end" needs: the steps under "Run locally" done, Azurite running with both queues, the dashboard running, and RepoScanner's code in its own folder so the scanner can run on `scan-ondemand` (step 5 there, within 2 minutes of each Scan now). **It writes to the scan database**, through the dashboard's buttons and with one `UPDATE` in step 3, so use a repository Scan now can scan, not a local-folder row (project `Local`), and one whose findings a scan finds again: `victim-repo` with Azure DevOps ID `a94e21f6-...` (id 1). Its secrets and code patterns are found again by every scan, whereas a package finding depends on what nuget.org lists that day.
+
+Open `/findings?repo=1` and note the Ids of three Open findings from their links (`/findings/{id}`), a secret or a code pattern each: A for steps 1 to 3, B for step 4 and C for step 5. After each step, run this for the finding that step is about, with its Id in place of `<id>`. It reads only:
+
+```powershell
+sqlcmd -S .\SQLEXPRESS -E -C -d RepoScanner -W -s "|" -Q "SET NOCOUNT ON; SELECT Id, Status, SuppressedUntilUtc, SuppressedBy, SuppressionReason, ResolvedUtc FROM Findings WHERE Id = <id>; SELECT EventType, OccurredUtc, Actor, Detail FROM FindingEvents WHERE FindingId = <id> ORDER BY Id"
+```
+
+1. Mark A false positive with an end date: click Mark false positive on its row, type a reason, keep the date the dialog starts with (14 days ahead) and click Confirm. The dialog closes, the row leaves the Open list, the toast `Marked false positive` shows with the finding's name and Undo, and the log holds `Finding {id} marked false positive by {name}`. The query shows `Suppressed`, the reason, the date at 00:00 UTC, your Windows account name as `SuppressedBy` and no `ResolvedUtc`, then a second event, `Suppressed`, by that name with the reason as its detail, after the scanner's `Detected`.
+2. On `/repositories`, click Scan now on the repository and run the scanner. Its scan run line says `14 found, 0 new, 0 reopened, 0 resolved, 0 suppressions expired`. The query for A shows no change: still `Suppressed`, with no new event, since the scan found it again and the date has not come.
+3. Move A's end date into the past, which the dashboard has no button for. It prints `(1 rows affected)`:
+
+   ```powershell
+   sqlcmd -S .\SQLEXPRESS -E -C -d RepoScanner -W -s "|" -Q "UPDATE Findings SET SuppressedUntilUtc = DATEADD(day, -1, SYSUTCDATETIME()) WHERE Id = <id>"
+   ```
+
+   Before any scan, `/findings?repo=1` shows A as Open again, since a false positive whose end date has passed counts as Open, and its page says `Marked false positive by {name} until {date}, which has passed, so it counts as open. The next scan marks it Open.` The query still says `Suppressed`. Scan now and run the scanner: its scan run line says `1 suppressions expired`, and the query shows `Open` with the reason, date and name kept for reference, and a third event, `SuppressionExpired`, by `scanner`. The page's History reads `False positive expired`, and the bar is gone.
+4. Open B's page and click Mark resolved. The page shows Resolved with its bar, `Marked resolved by {name} on {date}. The next scan reopens it if the code is still there.`, and Reopen; the toast `Marked resolved` shows with Undo. The query shows `Resolved` with `ResolvedUtc` set and a `Resolved` event by that name with no detail. While it is Resolved, `/findings?status=Resolved` lists it with a Resolved badge and a Reopen button. Scan now and run the scanner: the scan run line says `1 reopened`. The query shows `Open` with `ResolvedUtc` empty and a `Reopened` event by `scanner`, and the page's History reads `Reopened: found again`, since B's code is still there.
+5. Mark C false positive in the same way, then click Reopen on its row in `/findings?status=Suppressed`, or on its page. The toast `Reopened` shows, with no Undo. The query shows `Open`, and a `Reopened` event by your name with no detail after the `Suppressed` one. To try Undo, mark a finding false positive and click Undo in the toast within a few seconds: it reopens the finding the same way, with a second event, and the first stays in the History.
+6. On `/repositories`, each repository's open counts, such as `2 Critical · 8 High · 3 Medium · 1 Low`, are the same as the severities of its rows on `/findings?repo={id}`, which show `{n} findings, filtered from {total}`, and as the database's. While A, B or C was Suppressed or Resolved, the repository's counts were one lower for it, and a false positive past its date counted as Open before any scan.
+
+All three findings end Open again, with the events of steps 1 to 5 added to their History and A's and C's reasons and dates still on the finding. While a finding is Suppressed or Resolved, `/findings` at 1440 px and at 1024 px holds its 8 columns without the page scrolling sideways, and at 1024 px only the grid's own box scrolls.
+
 ## Known limitations
 
 - A new repository can be scanned on demand only after its first nightly scan, which writes its `Repositories` row.
