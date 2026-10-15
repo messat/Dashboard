@@ -5,7 +5,6 @@
 @using System.Collections.Generic
 @using System.Globalization
 @using System.Linq
-@using System.Threading
 @using Dashboard.Data
 @using Dashboard.Queue
 @using Microsoft.Extensions.Logging
@@ -40,7 +39,7 @@
 <div class="bars">
     @* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page
        (decision 25) *@
-    @if (_readFailed)
+    @if (_live.Failed)
     {
         <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
             <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
@@ -82,7 +81,7 @@ else if (_rows is not null && shown.Count == 0)
         <p>No repositories match "@SearchText".</p>
     </div>
 }
-else if (_rows is not null || !_readFailed)
+else if (_rows is not null || !_live.Failed)
 {
     @* One grid for loading and for the rows. While the first read runs it holds RepositoriesLoading.dc.html: the header
        row, six shimmering skeleton rows at the grid's own row size, and no data; once read, its items become the rows
@@ -246,7 +245,6 @@ else if (_rows is not null || !_readFailed)
     // drawn (Issue 4 design, decision 4)
     private IReadOnlySet<int> _twins = new HashSet<int>();
 
-    private bool _readFailed;
     private string? _search;
 
     // Requested, per repository, for the person who clicked: from a sent click until the scanner's run appears or 2
@@ -266,10 +264,10 @@ else if (_rows is not null || !_readFailed)
     private readonly List<GaveUpBar> _gaveUpBars = new List<GaveUpBar>();
     private int _gaveUpBarsShown;
 
-    // True from the start of a read to its end, so a tick that comes meanwhile is skipped, not queued
-    private volatile bool _reading;
-    private PeriodicTimer? _timer;
-    private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+    // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them and Scan now's
+    // sends when the page closes (Issue 4a design, decisions 1 to 6). Made first thing in OnInitializedAsync, which runs
+    // before the first render: its read uses the queries injected after the page is constructed.
+    private LiveReader<IReadOnlyList<RepositorySummary>> _live = null!;
     private PersistingComponentStateSubscription _persisting;
 
     private string SearchText
@@ -282,6 +280,17 @@ else if (_rows is not null || !_readFailed)
 
     protected override async Task OnInitializedAsync()
     {
+        // One Error line when reading starts failing and one Information line when it reads again, not one every 10
+        // seconds (decision 25). Logged by the page, so the lines keep its logger category (Issue 4a design, decision 3).
+        _live = new LiveReader<IReadOnlyList<RepositorySummary>>(
+            Queries.ListAsync,
+            rows =>
+            {
+                SetRows(rows);
+                return Task.CompletedTask;
+            },
+            exception => Logger.LogError(exception, "Could not read the scan database for the Repositories page"),
+            () => Logger.LogInformation("The Repositories page can read the scan database again"));
         _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
 
         // A state from a read that had not finished says nothing, so the page reads for itself. A failure passed over
@@ -291,21 +300,13 @@ else if (_rows is not null || !_readFailed)
             && (restored.Rows is not null || restored.ReadFailed))
         {
             SetRows(restored.Rows);
-            _readFailed = restored.ReadFailed;
+            _live.Restore(restored.ReadFailed);
             return;
         }
 
-        _reading = true;
-        try
-        {
-            // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query (Issue 3
-            // plan, Review Focus 5)
-            await ReadAsync(_stopping.Token);
-        }
-        finally
-        {
-            _reading = false;
-        }
+        // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query (Issue 3 plan,
+        // Review Focus 5)
+        await _live.ReadAsync();
     }
 
     // Only an interactive render gets here, never prerendering, so the timer runs only while the page is connected
@@ -314,52 +315,12 @@ else if (_rows is not null || !_readFailed)
     {
         if (firstRender)
         {
-            _timer = new PeriodicTimer(ReReadInterval, Clock);
-            // Not awaited: it runs until the page is disposed, and catches its own failures
-            _ = ReReadEveryIntervalAsync(_timer, _stopping.Token);
-        }
-    }
-
-    private async Task ReReadEveryIntervalAsync(PeriodicTimer timer, CancellationToken stopping)
-    {
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stopping))
+            // After each re-read, good or failed, the Requested it ends or gives up on, then the page drawn
+            _live.Start(Clock, ReReadInterval, work => InvokeAsync(work), () =>
             {
-                // A tick while the last read is still running is skipped, not queued (The page's re-read): the read is
-                // started, not awaited, so the timer's next tick finds it still running rather than waiting behind it
-                if (_reading)
-                {
-                    continue;
-                }
-
-                _reading = true;
-                _ = InvokeAsync(() => ReReadAsync(stopping));
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed
-        }
-    }
-
-    private async Task ReReadAsync(CancellationToken stopping)
-    {
-        // The read is over before the page draws what it found, so a tick due once the new rows are on screen is never
-        // skipped for a read already done
-        try
-        {
-            await ReadAsync(stopping);
-        }
-        finally
-        {
-            _reading = false;
-        }
-
-        if (!stopping.IsCancellationRequested)
-        {
-            UpdateRequested();
-            StateHasChanged();
+                UpdateRequested();
+                StateHasChanged();
+            });
         }
     }
 
@@ -399,9 +360,9 @@ else if (_rows is not null || !_readFailed)
         {
             // Cancelled when the page closes (Issue 3 plan, Review Focus 5). ScanNow gives up by itself after 15 seconds
             // and logs every failure, so the page only shows it (decisions 20 and 21).
-            outcome = await ScanNow.RequestAsync(row.Id, _stopping.Token);
+            outcome = await ScanNow.RequestAsync(row.Id, _live.Stopping);
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (_live.Stopping.IsCancellationRequested)
         {
             // The page was closed while it sent: nothing to show
             return;
@@ -412,7 +373,7 @@ else if (_rows is not null || !_readFailed)
         }
 
         // A send that finished as the page closed has no page to show it on
-        if (_stopping.IsCancellationRequested)
+        if (_live.Stopping.IsCancellationRequested)
         {
             return;
         }
@@ -466,37 +427,6 @@ else if (_rows is not null || !_readFailed)
         return state == ScanButtonState.ScanNow ? "Scan now" : state.ToString();
     }
 
-    // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
-    // (decision 25)
-    private async Task ReadAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            IReadOnlyList<RepositorySummary> rows = await Queries.ListAsync(cancellationToken);
-            if (_readFailed)
-            {
-                Logger.LogInformation("The Repositories page can read the scan database again");
-            }
-
-            SetRows(rows);
-            _readFailed = false;
-        }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
-        {
-            // The page was closed while it read: nothing to show and nothing wrong. Any exception, not only a
-            // cancellation, since Microsoft.Data.SqlClient can report a command cancelled this way as a SqlException.
-        }
-        catch (Exception exception)
-        {
-            if (!_readFailed)
-            {
-                Logger.LogError(exception, "Could not read the scan database for the Repositories page");
-            }
-
-            _readFailed = true;
-        }
-    }
-
     // The rows the search leaves, by name or project, ignoring case (decision 12)
     private IReadOnlyList<RepositorySummary> Shown()
     {
@@ -517,7 +447,7 @@ else if (_rows is not null || !_readFailed)
     {
         if (_rows is null)
         {
-            return _readFailed ? null : "Reading the scan database";
+            return _live.Failed ? null : "Reading the scan database";
         }
 
         string noun = _rows.Count == 1 ? "repository" : "repositories";
@@ -578,16 +508,14 @@ else if (_rows is not null || !_readFailed)
 
     private Task PersistAsync()
     {
-        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_rows, _readFailed));
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_rows, _live.Failed));
         return Task.CompletedTask;
     }
 
     // The timer stops with the page, and a read still running is cancelled and shows nothing (The page's re-read)
     public void Dispose()
     {
-        _stopping.Cancel();
-        _timer?.Dispose();
+        _live.Dispose();
         _persisting.Dispose();
-        _stopping.Dispose();
     }
 }

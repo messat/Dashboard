@@ -62,7 +62,7 @@
 
 @* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page (decision
    19). The space goes on the bar, as on Repositories. *@
-@if (_readFailed)
+@if (_live.Failed)
 {
     <div class="bars">
         <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
@@ -87,7 +87,7 @@ else if (_page is not null && _page.MatchingCount == 0)
         <p>No scan runs match these filters. <a href="/scans">Clear filters</a></p>
     </div>
 }
-else if (_page is not null || !_readFailed)
+else if (_page is not null || !_live.Failed)
 {
     @* One grid for loading and for the rows, as on Repositories. While the first read runs it holds
        ScanActivityLoading.dc.html: the header row, six shimmering skeleton rows at the grid's own row size, and no data;
@@ -184,6 +184,10 @@ else if (_page is not null || !_readFailed)
 
     public sealed record PersistedState(ScanRunPage? Page, IReadOnlyList<RepositoryOption>? Repositories, bool ReadFailed);
 
+    // What one read gives the page: the page of runs, the repository list read beside it, and the filter it was read with,
+    // for "3 of 14 scan runs" (Issue 4a design, decision 2)
+    private sealed record ScanActivityRead(ScanRunPage Page, IReadOnlyList<RepositoryOption> Repositories, ScanRunFilter Filter);
+
     // The "All repositories" option's value: not a number, so it never names a repository
     private const string AllRepositories = "";
 
@@ -197,8 +201,9 @@ else if (_page is not null || !_readFailed)
         .ToList()
         .AsQueryable();
 
-    // The URL's filters (decision 11). The repository is read as a string and parsed here: Blazor throws on a query value
-    // that will not parse as int?, and a hand-edited link must not break the page (Issue 4 plan, Review Focus 1).
+    // The URL's filters (decision 11). The repository is read as a string and parsed by QueryValues: Blazor throws on a
+    // query value that will not parse as int?, and a hand-edited link must not break the page (Issue 4 plan, Review Focus
+    // 1; Issue 4a design, decision 8).
     [SupplyParameterFromQuery(Name = "repo")]
     public string? Repo { get; set; }
 
@@ -226,18 +231,17 @@ else if (_page is not null || !_readFailed)
     // Whether the rows shown were read with a filter, for "3 of 14 scan runs" (decision 12)
     private bool _filtered;
 
-    private bool _readFailed;
-
-    // Each read, first, re-read or for a change, takes the next number. An answer from a read older than the newest
-    // started is dropped, so the rows of a filter no longer chosen never replace the newer filter's (Issue 4 plan, Review
-    // Focus 3).
-    private int _readsStarted;
-
-    // True from the start of the newest read to its end, so a tick that comes meanwhile is skipped, not queued
-    private volatile bool _reading;
-    private PeriodicTimer? _timer;
-    private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+    // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
+    // closes. Its reads are numbered, so the rows of a filter no longer chosen never replace the newer filter's (Issue 4a
+    // design, decisions 1 to 5). Made first thing in OnInitializedAsync, which runs before the first render: its read uses
+    // the queries injected after the page is constructed.
+    private LiveReader<ScanActivityRead> _live = null!;
     private PersistingComponentStateSubscription _persisting;
+
+    // Writes the filters to the URL and knows the page's own writes when they come back, so a filter click made before
+    // the last one's write came back is never lost (Issue 4a design, decision 9). Made first thing in OnInitializedAsync,
+    // as the reader is: it uses the NavigationManager injected after the page is constructed.
+    private FilterAddress _address = null!;
 
     // Disabled until a read succeeds: while the first read runs (ScanActivityLoading.dc.html), and while it has failed,
     // when there are no repositories to choose from. Enabled with no runs at all (decision 17).
@@ -260,11 +264,20 @@ else if (_page is not null || !_readFailed)
 
     protected override async Task OnInitializedAsync()
     {
+        _address = new FilterAddress(Navigation);
+
+        // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
+        // (decision 19). Logged by the page, so the lines keep its logger category (Issue 4a design, decision 3).
+        _live = new LiveReader<ScanActivityRead>(
+            ReadPageAsync,
+            read => SetPageAsync(read.Page, read.Repositories, read.Filter),
+            exception => Logger.LogError(exception, "Could not read the scan database for the Scan activity page"),
+            () => Logger.LogInformation("The Scan activity page can read the scan database again"));
         _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
 
         // The URL's filters first, so the first read, here or in prerendering, is the filtered one (decision 11)
-        _repositoryId = QueryRepositoryId();
-        _statuses = QueryStatuses();
+        _repositoryId = QueryValues.ParseId(Repo);
+        _statuses = QueryValues.ParseNames<ScanRunStatus>(Status);
 
         // A state from a read that had not finished says nothing, so the page reads for itself. A failure passed over from
         // prerendering is shown, already logged, and the timer tries again (decision 19). Prerendering read the same URL,
@@ -273,7 +286,7 @@ else if (_page is not null || !_readFailed)
             && restored is not null
             && (restored.Page is not null || restored.ReadFailed))
         {
-            _readFailed = restored.ReadFailed;
+            _live.Restore(restored.ReadFailed);
             if (restored.Page is not null)
             {
                 IReadOnlyList<RepositoryOption> repositories = restored.Repositories ?? Array.Empty<RepositoryOption>();
@@ -284,17 +297,26 @@ else if (_page is not null || !_readFailed)
         }
 
         // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query
-        await ReadAsync(_stopping.Token);
+        await _live.ReadAsync();
     }
 
     // Blazor sets the query parameters on the first render and again on each navigation to this page: a link, the nav item
-    // clicked while filtered, or the page's own write to the URL. The URL's filters are taken, and read, only when they
-    // differ from the page's own, so the page's own write comes back equal and is not read twice (Issue 4 plan, Review
-    // Focus 2). Compared by content: a filter's statuses are a list.
+    // clicked while filtered, or the page's own write to the URL. The page's own write coming back is ignored first,
+    // whatever the page's filters are by then: with clicks faster than the server answers, it can hold an earlier click's
+    // filters, which would overwrite a later click's (Issue 4a design, decision 9). Otherwise the URL's filters are
+    // taken, and read, only when they differ from the page's own: a link's, and after a link each of the page's writes
+    // still on its way, which the browser applied after the link (decision 9), while an echo the page no longer remembers
+    // that comes back equal is not read twice (Issue 4 plan, Review Focus 2). Compared by content: a filter's statuses are
+    // a list.
     protected override async Task OnParametersSetAsync()
     {
-        int? repositoryId = QueryRepositoryId();
-        IReadOnlyList<ScanRunStatus> statuses = QueryStatuses();
+        if (_address.IsOwnEcho())
+        {
+            return;
+        }
+
+        int? repositoryId = QueryValues.ParseId(Repo);
+        IReadOnlyList<ScanRunStatus> statuses = QueryValues.ParseNames<ScanRunStatus>(Status);
         if (repositoryId == _repositoryId && statuses.SequenceEqual(_statuses))
         {
             return;
@@ -309,51 +331,15 @@ else if (_page is not null || !_readFailed)
     {
         if (firstRender)
         {
-            _timer = new PeriodicTimer(ReReadInterval, Clock);
-            // Not awaited: it runs until the page is disposed, and catches its own failures
-            _ = ReReadEveryIntervalAsync(_timer, _stopping.Token);
-        }
-    }
-
-    private async Task ReReadEveryIntervalAsync(PeriodicTimer timer, CancellationToken stopping)
-    {
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stopping))
-            {
-                // A tick while a read is still running is skipped, not queued (decision 14): the read is started, not
-                // awaited, so the timer's next tick finds it still running rather than waiting behind it
-                if (_reading)
-                {
-                    continue;
-                }
-
-                _reading = true;
-                _ = InvokeAsync(() => ReReadAsync(stopping));
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed
-        }
-    }
-
-    // The current page, with the current filters, and the repository list (decision 14). The read is over before the page
-    // draws what it found, so a tick due once the new rows are on screen is never skipped for a read already done.
-    private async Task ReReadAsync(CancellationToken stopping)
-    {
-        await ReadAsync(stopping);
-
-        if (!stopping.IsCancellationRequested)
-        {
-            StateHasChanged();
+            // Each re-read, good or failed, draws the page
+            _live.Start(Clock, ReReadInterval, work => InvokeAsync(work), StateHasChanged);
         }
     }
 
     // A repository chosen in the select: "All repositories" or any value that is not a number is no repository
     private Task SelectRepositoryAsync(string? value)
     {
-        return ChangeFiltersAsync(ParseRepositoryId(value), _statuses, writeUrl: true);
+        return ChangeFiltersAsync(QueryValues.ParseId(value), _statuses, writeUrl: true);
     }
 
     // A chip pressed or pressed again. A repository from the URL that the list does not have goes, so the URL written
@@ -376,73 +362,30 @@ else if (_page is not null || !_readFailed)
 
         if (writeUrl)
         {
-            // After the filters are set, so the URL coming back finds them equal (Issue 4 plan, Review Focus 2). In place of
-            // the last history entry, so Back leaves the page rather than undoing filters one by one (decision 11).
-            Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(QueryFor(repositoryId, statuses)), replace: true);
+            // After the filters are set, so an echo the page no longer remembers still finds them equal (Issue 4 plan,
+            // Review Focus 2). In place of the last history entry, so Back leaves the page rather than undoing filters one
+            // by one (decision 11); and not at all when the browser is already on its way to this address (Issue 4a
+            // design, decision 9).
+            _address.Write(QueryFor(repositoryId, statuses));
         }
 
-        await ReadAsync(_stopping.Token);
+        await _live.ReadAsync();
     }
 
     // The paginator has already moved its state to the page chosen, which the read takes the page number from
     private Task ShowPageAsync(int pageIndex)
     {
-        return ReadAsync(_stopping.Token);
+        return _live.ReadAsync();
     }
 
-    // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
-    // (decision 19)
-    private async Task ReadAsync(CancellationToken cancellationToken)
+    // The current page, with the current filters, and the repository list (decision 14). The reader gives it the token
+    // cancelled when the page closes.
+    private async Task<ScanActivityRead> ReadPageAsync(CancellationToken cancellationToken)
     {
-        int read = ++_readsStarted;
-        _reading = true;
-        try
-        {
-            IReadOnlyList<RepositoryOption> repositories = await Queries.ListRepositoriesAsync(cancellationToken);
-            ScanRunFilter filter = FilterFor(repositories);
-            ScanRunPage page = await Queries.ListAsync(filter, _pagination.CurrentPageIndex * PageSize, PageSize, cancellationToken);
-
-            // Overtaken by a newer read, for a filter or a page chosen since: these are the rows of one no longer chosen
-            // (Issue 4 plan, Review Focus 3)
-            if (read != _readsStarted)
-            {
-                return;
-            }
-
-            if (_readFailed)
-            {
-                Logger.LogInformation("The Scan activity page can read the scan database again");
-            }
-
-            _readFailed = false;
-            await SetPageAsync(page, repositories, filter);
-        }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
-        {
-            // The page was closed while it read: nothing to show and nothing wrong. Any exception, not only a cancellation,
-            // since Microsoft.Data.SqlClient can report a command cancelled this way as a SqlException.
-        }
-        catch (Exception) when (read != _readsStarted)
-        {
-            // A read already overtaken failed: the newer read says whether the database can be read
-        }
-        catch (Exception exception)
-        {
-            if (!_readFailed)
-            {
-                Logger.LogError(exception, "Could not read the scan database for the Scan activity page");
-            }
-
-            _readFailed = true;
-        }
-        finally
-        {
-            // Only the newest read ends the reading: an older one ending says nothing of the newer one still running
-            if (read == _readsStarted)
-            {
-                _reading = false;
-            }
-        }
+        IReadOnlyList<RepositoryOption> repositories = await Queries.ListRepositoriesAsync(cancellationToken);
+        ScanRunFilter filter = FilterFor(repositories);
+        ScanRunPage page = await Queries.ListAsync(filter, _pagination.CurrentPageIndex * PageSize, PageSize, cancellationToken);
+        return new ScanActivityRead(page, repositories, filter);
     }
 
     // Every place the rows change goes through here, the read and the state restored from prerendering, so the twins
@@ -468,27 +411,6 @@ else if (_page is not null || !_readFailed)
         return _repositoryId is int id && repositories is not null && repositories.Any(repository => repository.Id == id) ? id : null;
     }
 
-    private int? QueryRepositoryId()
-    {
-        return ParseRepositoryId(Repo);
-    }
-
-    // A Repositories.Id: digits only, so a sign, a space or a word is no repository
-    private static int? ParseRepositoryId(string? value)
-    {
-        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int id) ? id : null;
-    }
-
-    // The URL's statuses, by name ignoring case, never by number: Enum.TryParse would read "1" as Completed. A name that is
-    // not a status is ignored, and the rest come in the enum's order, each once (Issue 4 plan, Review Focus 1).
-    private IReadOnlyList<ScanRunStatus> QueryStatuses()
-    {
-        string[] names = Status ?? Array.Empty<string>();
-        return AllStatuses
-            .Where(status => names.Contains(status.ToString(), StringComparer.OrdinalIgnoreCase))
-            .ToList();
-    }
-
     // /scans?repo={Repositories.Id}&status={name}&status={name}, the statuses in the enum's order; a filter not set leaves
     // its key out (decision 11)
     private static Dictionary<string, object?> QueryFor(int? repositoryId, IReadOnlyList<ScanRunStatus> statuses)
@@ -496,7 +418,7 @@ else if (_page is not null || !_readFailed)
         return new Dictionary<string, object?>
         {
             ["repo"] = repositoryId,
-            ["status"] = statuses.Count == 0 ? null : statuses.Select(status => status.ToString()).ToArray()
+            ["status"] = QueryValues.Names(statuses)
         };
     }
 
@@ -508,7 +430,7 @@ else if (_page is not null || !_readFailed)
     {
         if (_page is null)
         {
-            return _readFailed ? null : "Reading the scan database";
+            return _live.Failed ? null : "Reading the scan database";
         }
 
         string noun = _page.TotalCount == 1 ? "scan run" : "scan runs";
@@ -562,16 +484,14 @@ else if (_page is not null || !_readFailed)
 
     private Task PersistAsync()
     {
-        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_page, _repositories, _readFailed));
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_page, _repositories, _live.Failed));
         return Task.CompletedTask;
     }
 
     // The timer stops with the page, and a read still running is cancelled and shows nothing (decision 14)
     public void Dispose()
     {
-        _stopping.Cancel();
-        _timer?.Dispose();
+        _live.Dispose();
         _persisting.Dispose();
-        _stopping.Dispose();
     }
 }

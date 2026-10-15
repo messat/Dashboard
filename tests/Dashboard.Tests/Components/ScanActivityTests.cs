@@ -526,6 +526,85 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Chips clicked faster than the page's own address updates come back. A real circuit hands each echo back after the
+        // clicks already sent, in the order written, so here Running and Failed are clicked, the first echo comes back,
+        // Completed is clicked, and then the other two echoes come back. The first echo, ?status=Running, once looked like a
+        // new filter: the page took it and unpressed Failed, and Completed then wrote Running and Completed, losing Failed.
+        // Each echo is now known as the page's own write and ignored, so all three stand, no echo is read, and the address
+        // ends as the last one written (Issue 4a design, decisions 9 and 11). bUnit's own navigation manager answers at
+        // once, so the echoes are held back by one the test registers, which the page and its query values both take.
+        [Test]
+        public async Task Chips_ClickedFasterThanTheirEchoes_AllStand()
+        {
+            FakeScanRunQueries queries = FakeScanRunQueries.Returning(SampleScanRuns.PageOf(14, CompletedRun(1, 4)));
+            HeldNavigationManager navigation = new HeldNavigationManager();
+            using (BunitContext context = HeldPageContext(queries, navigation))
+            {
+                // The navigation manager starts at /scans, so the page opens there with nothing held
+                IRenderedComponent<ScanActivity> page = context.Render<ScanActivity>();
+                page.WaitForState(() => Rows(page).Count == 1 && page.FindAll(".fluent-skeleton").Count == 0);
+
+                Press(page, "Running");
+                page.WaitForState(() => queries.ListCalls == 2);
+                Press(page, "Failed");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                int readsBeforeCompleted = queries.ListCalls;
+                Press(page, "Completed");
+                page.WaitForState(() => queries.ListCalls == readsBeforeCompleted + 1);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(PressedChips(page), Is.EqualTo(new[] { "Running", "Completed", "Failed" }));
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.Null);
+                    Assert.That(queries.LastFilter?.Statuses, Is.EqualTo(new[] { ScanRunStatus.Running, ScanRunStatus.Completed, ScanRunStatus.Failed }));
+                    Assert.That(new Uri(navigation.Uri).PathAndQuery, Is.EqualTo("/scans?status=Running&status=Completed&status=Failed"));
+                    Assert.That(navigation.Held, Is.Empty);
+                    // The first read and one for each click: no echo is read
+                    Assert.That(queries.ListCalls, Is.EqualTo(4));
+                }
+            }
+        }
+
+        // A link used while the page's own address updates are still on their way. The circuit hands the server
+        // navigations in the order the browser applied them, so the link arrives first and the browser applied the
+        // page's two writes after it, ending at ?status=Running&status=Failed. The link is no echo, so the page takes its
+        // filters and forgets the writes on their way, and then takes each as it arrives, as it would a link, ending where
+        // the browser is rather than showing the link's filters under another address (Issue 4a design, decision 9).
+        [Test]
+        public async Task Chips_ALinkArrivingBeforeTheirEchoes_EndsWhereTheBrowserIs()
+        {
+            FakeScanRunQueries queries = FakeScanRunQueries.Returning(SampleScanRuns.PageOf(14, CompletedRun(1, 4)));
+            HeldNavigationManager navigation = new HeldNavigationManager();
+            using (BunitContext context = HeldPageContext(queries, navigation))
+            {
+                IRenderedComponent<ScanActivity> page = context.Render<ScanActivity>();
+                page.WaitForState(() => Rows(page).Count == 1 && page.FindAll(".fluent-skeleton").Count == 0);
+
+                Press(page, "Running");
+                page.WaitForState(() => queries.ListCalls == 2);
+                Press(page, "Failed");
+                page.WaitForState(() => queries.ListCalls == 3);
+                await context.Renderer.Dispatcher.InvokeAsync(() => navigation.FollowLink("/scans?repo=2"));
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await context.Renderer.Dispatcher.InvokeAsync(navigation.ReleaseNext);
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(new Uri(navigation.Uri).PathAndQuery, Is.EqualTo("/scans?status=Running&status=Failed"));
+                    Assert.That(navigation.Held, Is.Empty);
+                    Assert.That(queries.LastFilter?.RepositoryId, Is.Null);
+                    Assert.That(queries.LastFilter?.Statuses, Is.EqualTo(new[] { ScanRunStatus.Running, ScanRunStatus.Failed }));
+                    Assert.That(PressedChips(page), Is.EqualTo(new[] { "Running", "Failed" }));
+                    Assert.That(SelectedOption(page), Is.EqualTo("All repositories"));
+                }
+            }
+        }
+
         // A filter changed on page 2 goes back to page 1, since the old page number means nothing for the new runs
         // (decision 11)
         [Test]
@@ -776,8 +855,10 @@ namespace Dashboard.Tests.Components
                 clock.Advance(ScanActivity.ReReadInterval);
                 Assert.That(queries.ListCalls, Is.EqualTo(2));
 
-                slow.SetResult(runs);
-                page.WaitForState(() => Rows(page).Count == 3);
+                // The slow read answers with four runs, not the three already drawn, so waiting for four really waits for the
+                // slow read to be drawn (Issue 4a design, decision 7)
+                slow.SetResult(new ScanRunPage(Runs(4), 4, 4));
+                page.WaitForState(() => Rows(page).Count == 4);
                 Assert.That(queries.ListCalls, Is.EqualTo(2), "The ticks during the slow read were queued");
 
                 clock.Advance(ScanActivity.ReReadInterval);
@@ -1001,6 +1082,21 @@ namespace Dashboard.Tests.Components
             context.Services.AddSingleton<TimeProvider>(clock);
             context.Services.AddSingleton<ILogger<ScanActivity>>(logger);
             state = context.AddBunitPersistentComponentState();
+            FluentTestContext.UseInteractiveServer(context);
+            return context;
+        }
+
+        // PageContext's services with a navigation manager that holds the page's address updates back, as a circuit does
+        // until the browser answers. Registered after bUnit's own, so the page and its query values both take it (Issue
+        // 4a design, decision 11).
+        private static BunitContext HeldPageContext(FakeScanRunQueries queries, HeldNavigationManager navigation)
+        {
+            BunitContext context = FluentTestContext.Create();
+            context.Services.AddSingleton<NavigationManager>(navigation);
+            context.Services.AddSingleton<IScanRunQueries>(queries);
+            context.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now));
+            context.Services.AddSingleton<ILogger<ScanActivity>>(new FakeLogger<ScanActivity>());
+            context.AddBunitPersistentComponentState();
             FluentTestContext.UseInteractiveServer(context);
             return context;
         }
