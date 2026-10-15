@@ -8,9 +8,13 @@ using Microsoft.JSInterop;
 
 namespace Dashboard.Tests.Components
 {
-    // Stands in for Fluent's notification service, whose toasts need FluentProviders and the browser: records the text of
-    // each success toast the page shows, title then message, as a person reads it. Every member the page does not use
-    // refuses, so a new call shows up as a failing test.
+    // One success toast as it was asked for: its words, and its action, the label Fluent draws as a link and the callback it
+    // runs when the person clicks it (Issue 5 design, decision 47). Both are null for a toast with no action.
+    internal sealed record ShownToast(string Title, string? Message, string? ActionLabel, Func<ToastEventArgs, Task>? Action);
+
+    // Stands in for Fluent's notification service, whose toasts need FluentProviders and the browser: records each success
+    // toast the page shows, as its words, title then message, as a person reads them, and as the toast with its action, which
+    // a test can click. Every member the page does not use refuses, so a new call shows up as a failing test.
     //
     // INotificationService has internal members (its providers' bookkeeping) that no class outside Fluent can implement,
     // so this derives from Fluent's own NotificationService for those and implements every public member again,
@@ -25,9 +29,23 @@ namespace Dashboard.Tests.Components
 
         public List<string> SuccessToasts { get; } = new List<string>();
 
+        // The same toasts, each with its action
+        public List<ShownToast> Toasts { get; } = new List<ShownToast>();
+
+        // Clicks the action of the toast at this index, the newest by default, as Fluent does when the person clicks the link:
+        // it runs the callback the page gave, and ends when that does. Fluent closes the toast after, which nothing here shows.
+        public Task ClickActionAsync(int index = -1)
+        {
+            ShownToast toast = Toasts[index < 0 ? Toasts.Count + index : index];
+
+            // Fluent gives the callback the toast's own event arguments, which no page reads
+            return toast.Action?.Invoke(null!) ?? throw new InvalidOperationException($"The toast \"{toast.Title}\" has no action.");
+        }
+
         Task<ToastResult> INotificationService.ShowSuccessToastAsync(string title, string? message, int? lifetime, string? dismissLabel, Func<ToastEventArgs, Task>? dismissOnClickAsync)
         {
             SuccessToasts.Add(message is null ? title : $"{title} {message}");
+            Toasts.Add(new ShownToast(title, message, dismissLabel, dismissOnClickAsync));
 
             // Fluent makes ToastResult itself when a toast closes, and the page does not read it
             return Task.FromResult<ToastResult>(null!);

@@ -10,9 +10,9 @@ namespace Dashboard.Data
 {
     // The dashboard's writes to the scan database. Each is one conditional UPDATE of the finding and the INSERT of its event,
     // in one transaction, with the name ITriageActor gives: the UPDATE applies only while the finding is still in the state the
-    // page showed, so a page up to 10 seconds old never overwrites what a scan has just changed (Issue 5 design, decisions 4
-    // and 40; DASH-ADR-004). As FindingQueries: a singleton, a short-lived context per call, the clock injected. Every outcome
-    // is logged once and returned, never thrown, and only the caller's own cancellation goes through, as ScanNow does
+    // page showed, so a page up to 10 seconds old never overwrites what a scan has just changed (Issue 5 design, decisions 4,
+    // 40, 42 and 43; DASH-ADR-004). As FindingQueries: a singleton, a short-lived context per call, the clock injected. Every
+    // outcome is logged once and returned, never thrown, and only the caller's own cancellation goes through, as ScanNow does
     // (decision 46).
     public sealed class FindingTriage : IFindingTriage
     {
@@ -45,6 +45,114 @@ namespace Dashboard.Data
             DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
             string actor = _actor.Name;
 
+            // Only while it is still Open by decision 9's rule, the rule the pages show it by: Open, or a false positive whose
+            // date has passed (decision 40)
+            TriageOutcome outcome = await SaveAsync(
+                findingId,
+                FindingState.Open,
+                nowUtc,
+                actor,
+                (matching, token) => matching.ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(finding => finding.Status, FindingStatus.Suppressed)
+                        .SetProperty(finding => finding.SuppressionReason, trimmed)
+                        .SetProperty(finding => finding.SuppressedUntilUtc, suppressedUntilUtc)
+                        .SetProperty(finding => finding.SuppressedBy, actor),
+                    token),
+                FindingEventType.Suppressed,
+                trimmed,
+                cancellationToken);
+
+            // Logged only once committed, so each line is a change in the database (decision 46)
+            if (outcome == TriageOutcome.Saved)
+            {
+                _logger.LogInformation("Finding {FindingId} marked false positive by {Actor}", findingId, actor);
+            }
+
+            return outcome;
+        }
+
+        public async Task<TriageOutcome> MarkResolvedAsync(int findingId, CancellationToken cancellationToken)
+        {
+            DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
+            string actor = _actor.Name;
+
+            // Only while it is still Open, as Mark false positive: the status and the time it was resolved change, and the
+            // suppression columns stay as they are, an expired false positive's among them (decision 42)
+            TriageOutcome outcome = await SaveAsync(
+                findingId,
+                FindingState.Open,
+                nowUtc,
+                actor,
+                (matching, token) => matching.ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(finding => finding.Status, FindingStatus.Resolved)
+                        .SetProperty(finding => finding.ResolvedUtc, nowUtc),
+                    token),
+                FindingEventType.Resolved,
+                null,
+                cancellationToken);
+
+            if (outcome == TriageOutcome.Saved)
+            {
+                _logger.LogInformation("Finding {FindingId} marked resolved by {Actor}", findingId, actor);
+            }
+
+            return outcome;
+        }
+
+        public async Task<TriageOutcome> ReopenAsync(int findingId, FindingState shownState, CancellationToken cancellationToken)
+        {
+            // An Open finding has nothing to reopen, and the page never offers it; refused before anything is read, whoever
+            // asks (decision 43)
+            if (shownState != FindingState.Suppressed && shownState != FindingState.Resolved)
+            {
+                throw new ArgumentException($"A finding shown as {shownState} cannot be reopened; only Suppressed and Resolved findings can.", nameof(shownState));
+            }
+
+            DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
+            string actor = _actor.Name;
+
+            // Only while it is still in the state the page showed. Open again, with no resolved time; the false positive's
+            // reason, date and name are kept for reference, as the scanner keeps them when a false positive expires
+            // (decision 43; RepoScanner's reconciliation rule 6). The Reopened event is an event of its own, so the first
+            // one is not erased and the history stays a full record (decision 47; RepoScanner ADR-019).
+            TriageOutcome outcome = await SaveAsync(
+                findingId,
+                shownState,
+                nowUtc,
+                actor,
+                (matching, token) => matching.ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(finding => finding.Status, FindingStatus.Open)
+                        .SetProperty(finding => finding.ResolvedUtc, (DateTime?)null),
+                    token),
+                FindingEventType.Reopened,
+                null,
+                cancellationToken);
+
+            if (outcome == TriageOutcome.Saved)
+            {
+                _logger.LogInformation("Finding {FindingId} reopened by {Actor}", findingId, actor);
+            }
+
+            return outcome;
+        }
+
+        // What the three actions share, which is all but the change itself: the transaction, the update that applies only while
+        // the finding is in the state the page showed, the event that makes the change part of its history, and the outcomes.
+        // The caller gives the update, to run on the one finding in that state, and the event's type and detail, and logs the
+        // line for a saved change, which this does not, so each line keeps its own words.
+        private async Task<TriageOutcome> SaveAsync(
+            int findingId,
+            FindingState shownState,
+            DateTime nowUtc,
+            string actor,
+            Func<IQueryable<Finding>, CancellationToken, Task<int>> update,
+            FindingEventType eventType,
+            string? eventDetail,
+            CancellationToken cancellationToken)
+        {
             try
             {
                 using (DashboardDbContext context = await _contextFactory.CreateDbContextAsync(cancellationToken))
@@ -53,38 +161,33 @@ namespace Dashboard.Data
                     // behind (decision 46)
                     await using (IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(cancellationToken))
                     {
-                        // Only while it is still Open by decision 9's rule, the rule the pages show it by: Open, or a false
-                        // positive whose date has passed. The rule is in the WHERE, so the check and the change are one
-                        // statement, with no moment between them for a scan to change the finding (decision 4).
-                        int updated = await context.Findings
-                            .Where(finding => finding.Id == findingId)
-                            .Where(FindingStates.Is(FindingState.Open, nowUtc))
-                            .ExecuteUpdateAsync(
-                                setters => setters
-                                    .SetProperty(finding => finding.Status, FindingStatus.Suppressed)
-                                    .SetProperty(finding => finding.SuppressionReason, trimmed)
-                                    .SetProperty(finding => finding.SuppressedUntilUtc, suppressedUntilUtc)
-                                    .SetProperty(finding => finding.SuppressedBy, actor),
-                                cancellationToken);
+                        // Only while it is still in the state the page showed, by decision 9's rule, the rule the pages show it
+                        // by. The rule is in the WHERE, so the check and the change are one statement, with no moment between
+                        // them for a scan to change the finding (decision 4).
+                        int updated = await update(
+                            context.Findings
+                                .Where(finding => finding.Id == findingId)
+                                .Where(FindingStates.Is(shownState, nowUtc)),
+                            cancellationToken);
 
                         if (updated == 0)
                         {
-                            // Suppressed, Resolved or not there: the page showed a state the finding is no longer in, so
-                            // nothing is saved and the page shows its latest state (decision 41)
+                            // In another state, or not there: the page showed a state the finding is no longer in, so nothing is
+                            // saved and the page shows its latest state (decision 41)
                             await transaction.RollbackAsync(cancellationToken);
                             _logger.LogInformation("Finding {FindingId} changed before the change by {Actor} was saved; nothing was saved", findingId, actor);
                             return TriageOutcome.Changed;
                         }
 
-                        // The event that makes the change part of the finding's history, with who and why. No scan caused it,
-                        // so it has no scan run (decision 40; RepoScanner ADR-019).
+                        // The event that makes the change part of the finding's history, with who and, for a false positive, why.
+                        // No scan caused it, so it has no scan run (decisions 40, 42 and 43; RepoScanner ADR-019).
                         context.FindingEvents.Add(new FindingEvent
                         {
                             FindingId = findingId,
-                            EventType = FindingEventType.Suppressed,
+                            EventType = eventType,
                             OccurredUtc = nowUtc,
                             Actor = actor,
-                            Detail = trimmed
+                            Detail = eventDetail
                         });
                         await context.SaveChangesAsync(cancellationToken);
                         await transaction.CommitAsync(cancellationToken);
@@ -105,8 +208,6 @@ namespace Dashboard.Data
                 throw new OperationCanceledException("The save was cancelled by the caller.", exception, cancellationToken);
             }
 
-            // Logged only once committed, so each line is a change in the database (decision 46)
-            _logger.LogInformation("Finding {FindingId} marked false positive by {Actor}", findingId, actor);
             return TriageOutcome.Saved;
         }
 

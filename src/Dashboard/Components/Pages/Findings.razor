@@ -15,11 +15,12 @@
 @inject NavigationManager Navigation
 @inject FindingsListAddress ListAddress
 @inject INotificationService Notifications
+@inject IFindingTriage Triage
 
 @* Findings.dc.html: every finding the scanner has recorded, worst first, with its type, repository, location, when it was first
    and last seen and its status, filtered by repository, severity, type, status and a search from the URL, 50 findings a page,
-   re-read every 10 seconds, with Mark false positive on each Open row. Built as Scan activity is (Issue 5 design, decisions 15
-   to 33, 39 to 41 and 47). *@
+   re-read every 10 seconds, with Mark false positive on each Open row and Reopen on each Suppressed or Resolved one. Built as
+   Scan activity is (Issue 5 design, decisions 15 to 33, 39 to 41 and 43 to 47). *@
 <PageHeader Title="Findings" Subtitle="Triage what the scanner found. Filters live in the URL, so any view here can be shared as a link.">
     <Filters>
         @* Every repository, with or without findings, each labelled as its Repository cell is, so twins are told apart (decisions
@@ -105,7 +106,7 @@
 
 @* The bars between the count and the grid, only when there is one to show. The space goes on each bar, as on Scan activity, so a
    bar dismissed, which Fluent hides without telling the page, leaves no gap. *@
-@if (_live.Failed || _changedBars > 0)
+@if (_live.Failed || _changedBars > 0 || _failedBars > 0)
 {
     <div class="bars">
         @* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page
@@ -117,13 +118,23 @@
             </FluentMessageBar>
         }
 
-        @* A finding changed before a Mark false positive was saved, so nothing was saved, and the page has read it again: a
-           warning, which can be dismissed on the grid (decisions 41 and 44). Keyed by the number of such saves, so one after the
-           bar was dismissed brings a new bar rather than the hidden one, as Repositories' send-failed bar is. *@
+        @* A finding changed before a Mark false positive, a Reopen or an Undo was saved, so nothing was saved, and the page has
+           read it again: a warning, which can be dismissed on the grid (decisions 41 and 44). Keyed by the number of such saves,
+           so one after the bar was dismissed brings a new bar rather than the hidden one, as Repositories' send-failed bar is. *@
         @if (_changedBars > 0)
         {
             <FluentMessageBar @key="@ChangedBarKey()" Intent="MessageBarIntent.Warning">
                 <strong>This finding changed before your change was saved, so nothing was saved.</strong> It now shows its latest state.
+            </FluentMessageBar>
+        }
+
+        @* A Reopen or an Undo that could not be saved, the error in the log, and nothing read since nothing changed: an error,
+           which can be dismissed on the grid too, and keyed in the same way (decisions 41, 44 and 46). Mark false positive's own
+           failure stays in its dialog, so the reason typed is not lost. *@
+        @if (_failedBars > 0)
+        {
+            <FluentMessageBar @key="@FailedBarKey()" Intent="MessageBarIntent.Error">
+                <strong>Can't save the change right now.</strong> The error is in the log.
             </FluentMessageBar>
         }
     </div>
@@ -279,9 +290,19 @@ else if (_page is not null || !_live.Failed)
                            opens the finding's page, which opening the dialog must not also do (decision 22). Fluent's row takes
                            Enter as a click on the row, and the button's StopPropagation stops only the click, so the key is
                            stopped by the span around it, whose empty handler carries the stopPropagation, the pairing Blazor
-                           documents. Reopen on the other rows arrives with its own task, since no button does nothing. *@
+                           documents. *@
                         <span @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
                             <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" StopPropagation="true" OnClick="@(() => MarkFalsePositiveAsync(context))">Mark false positive</FluentButton>
+                        </span>
+                    }
+                    else
+                    {
+                        @* Reopen on every Suppressed and Resolved row, saved at once with no dialog (decisions 22 and 45). Stopped
+                           in the same way as the button above, and disabled while its own save runs, so a second click makes no
+                           second save, which would find the finding already Open and show the Changed bar after the person's own
+                           success (Issue 5 plan, Review Focus 4). *@
+                        <span @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
+                            <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" StopPropagation="true" Disabled="@_reopening.Contains(context.Id)" OnClick="@(() => ReopenAsync(context))">Reopen</FluentButton>
                         </span>
                     }
                 </ChildContent>
@@ -392,9 +413,19 @@ else if (_page is not null || !_live.Failed)
     // The filter the rows shown were read with, for choosing the empty state (decision 32)
     private FindingFilter _readFilter = FindingFilter.Default;
 
-    // How many Mark false positive saves found their finding changed since the last one that was saved: above zero shows the
-    // Changed bar, and numbers it (decisions 41 and 44)
+    // How many saves of Mark false positive, Reopen or Undo found their finding changed since the last one that was saved: above
+    // zero shows the Changed bar, and numbers it (decisions 41 and 44)
     private int _changedBars;
+
+    // The same for the saves of Reopen and Undo that failed, which show the Failed bar (decisions 44 and 46)
+    private int _failedBars;
+
+    // The findings whose Reopen is saving, each button disabled until its own save ends (Issue 5 plan, Review Focus 4)
+    private readonly HashSet<int> _reopening = new HashSet<int>();
+
+    // The toasts a save ends in, and Undo on two of them, which saves with its own token and so outlives the page (decision 47).
+    // Made first thing in OnInitializedAsync, as the reader is: it uses the services injected after the page is constructed.
+    private TriageToasts _toasts = null!;
 
     // The page's one Mark false positive dialog, which each Open row's button opens for its own finding (decision 39)
     private MarkFalsePositiveDialog _markDialog = null!;
@@ -444,6 +475,7 @@ else if (_page is not null || !_live.Failed)
     protected override async Task OnInitializedAsync()
     {
         _address = new FilterAddress(Navigation);
+        _toasts = new TriageToasts(Notifications, Triage, AfterUndoAsync);
 
         // Where the person is as the page opens, which the finding's page goes back to (Issue 5 design, decision 35). Before
         // the first read, which can take a while, so a person who leaves in that time is still remembered.
@@ -787,29 +819,112 @@ else if (_page is not null || !_live.Failed)
             return;
         }
 
-        if (outcome == TriageOutcome.Saved)
-        {
-            // An earlier Changed bar no longer says what happened last
-            _changedBars = 0;
+        await ShowOutcomeAsync(outcome.Value, () => _toasts.MarkedFalsePositive(row.Id, name.ToString()));
+    }
 
-            // Not awaited: Fluent's toast completes only when it closes, and the page does not wait for it. Undo needs
-            // Reopen, which arrives with its own task (decision 47).
-            _ = Notifications.ShowSuccessToastAsync("Marked false positive", $"{name}.");
-        }
-        else
+    // A Suppressed or Resolved row's button: reopens the finding at once, from the state the row shows, with no dialog. The
+    // save takes the page's own token, so a page closed mid-save cancels it and rolls it back, which is not a failed save
+    // (decisions 43, 45 and 46).
+    private async Task ReopenAsync(FindingRow row)
+    {
+        // Disabled while it saves; a click that slips in before the render saves nothing more (Issue 5 plan, Review Focus 4)
+        if (!_reopening.Add(row.Id))
         {
-            _changedBars++;
+            return;
         }
 
-        // At once, not at the next 10-second re-read, so the row shows its state now: the new one when saved, the latest when
-        // it had changed (decision 41)
+        // Disabled until the save and the read that follows it have ended, so a button is never enabled beside the state it was
+        // clicked in
+        try
+        {
+            FindingName name = NameOf(row);
+            TriageOutcome outcome;
+            try
+            {
+                outcome = await Triage.ReopenAsync(row.Id, row.State, _live.Stopping);
+            }
+            catch (OperationCanceledException) when (_live.Stopping.IsCancellationRequested)
+            {
+                // The page closed while it saved: the save was cancelled, and there is nothing to show it on
+                return;
+            }
+
+            // The page closed just as the save ended
+            if (_live.Stopping.IsCancellationRequested)
+            {
+                return;
+            }
+
+            await ShowOutcomeAsync(outcome, () => _toasts.Reopened(name.ToString()));
+        }
+        finally
+        {
+            _reopening.Remove(row.Id);
+        }
+    }
+
+    // What the person is told of a save, whichever action made it: Saved gives the toast and takes the bars away, since they no
+    // longer say what happened last; Changed gives the Changed bar; Failed gives the Failed bar, and reads nothing, since
+    // nothing changed. Saved and Changed read at once, not at the next 10-second re-read, so the row shows its state now: the
+    // new one when saved, the latest when it had changed (decisions 41, 44 and 46).
+    private async Task ShowOutcomeAsync(TriageOutcome outcome, Action showToast)
+    {
+        switch (outcome)
+        {
+            case TriageOutcome.Saved:
+                _changedBars = 0;
+                _failedBars = 0;
+
+                // Shown and not waited for: Fluent's toast completes only when it closes, as TriageToasts says
+                showToast();
+                break;
+            case TriageOutcome.Changed:
+                _changedBars++;
+                _failedBars = 0;
+                break;
+            default:
+                _failedBars++;
+                _changedBars = 0;
+                return;
+        }
+
         await _live.ReadAsync();
+    }
+
+    // What Undo shows, told once its save has ended. The toast outlives the page, so Undo has saved whether the page is still
+    // open or not, and draws only while it is: a closed page has no bar to show and nothing to read, and touching it would only
+    // fail (decision 47; Issue 5 plan, Review Focus 5). Undo is Fluent's callback, not an event of this page, so what it draws
+    // goes through the page's own dispatcher, and the page is checked again there, since it may have closed since.
+    private async Task AfterUndoAsync(int findingId, TriageOutcome outcome)
+    {
+        if (_live.Stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            if (_live.Stopping.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // No toast of its own: the row changes in place, and the toast that held Undo closes as it ends
+            await ShowOutcomeAsync(outcome, () => { });
+            StateHasChanged();
+        });
     }
 
     // The Changed bar's @key: a new one for each change, so a bar dismissed is not the one shown for the next
     private string ChangedBarKey()
     {
         return string.Create(CultureInfo.InvariantCulture, $"changed-{_changedBars}");
+    }
+
+    // The Failed bar's, in the same way
+    private string FailedBarKey()
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"failed-{_failedBars}");
     }
 
     // A placeholder row of the loading grid, which draws a skeleton in each cell (decision 31)

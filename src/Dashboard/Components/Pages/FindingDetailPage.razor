@@ -13,11 +13,12 @@
 @inject PersistentComponentState ApplicationState
 @inject FindingsListAddress ListAddress
 @inject INotificationService Notifications
+@inject IFindingTriage Triage
 
 @* FindingDetail.dc.html, FindingDetailSuppressed.dc.html, FindingDetailLoading.dc.html and FindingDetailNotFound.dc.html: one
    finding, where it is, what it is, the evidence for it and its history, with the way back to the list, re-read every 10 seconds,
-   and Mark false positive in the header of an Open one. Built as the Findings page is (Issue 5 design, decisions 34 to 41 and
-   47). *@
+   and Mark false positive and Mark resolved in the header of an Open one, Reopen in that of a Suppressed or Resolved one. Built
+   as the Findings page is (Issue 5 design, decisions 34 to 47). *@
 <PageTitle>@CrumbName · Code Repo Analysis</PageTitle>
 
 <div class="finding-page">
@@ -29,7 +30,7 @@
         <span class="current" aria-current="page">@CrumbName</span>
     </nav>
 
-    @if (_live.Failed || _changed)
+    @if (_live.Failed || _changed || _saveFailed)
     {
         <div class="bars">
             @* One bar for a read that fails, whether or not a finding is shown: stale details with a clear warning beat a blank
@@ -41,13 +42,23 @@
                 </FluentMessageBar>
             }
 
-            @* The finding changed before a Mark false positive was saved, so nothing was saved, and the page has read it again.
-               Only the grid's bar can be dismissed (decision 44): this one goes with the next save that is saved, or with
-               another finding. *@
+            @* The finding changed before a Mark false positive, a Mark resolved, a Reopen or an Undo was saved, so nothing was
+               saved, and the page has read it again. Only the grid's bar can be dismissed (decision 44): this one goes with the
+               next save that is saved, or with another finding. *@
             @if (_changed)
             {
                 <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false">
                     <strong>This finding changed before your change was saved, so nothing was saved.</strong> It now shows its latest state.
+                </FluentMessageBar>
+            }
+
+            @* A Mark resolved, a Reopen or an Undo that could not be saved, the error in the log, and nothing read since nothing
+               changed. Goes as the Changed bar does (decisions 41, 44 and 46). Mark false positive's own failure stays in its
+               dialog, so the reason typed is not lost. *@
+            @if (_saveFailed)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                    <strong>Can't save the change right now.</strong> The error is in the log.
                 </FluentMessageBar>
             }
         </div>
@@ -90,12 +101,19 @@
             </div>
             <div class="actions">
                 @* The header's buttons, on the right, by state (decision 34): Mark false positive, the one accent action, for
-                   an Open finding, an expired false positive among them, since it can be marked again (decision 9). Mark
-                   resolved beside it, and Reopen for a Suppressed or Resolved finding, arrive with their own task, since no
-                   button does nothing (Issue 2 design, decision 2). *@
+                   an Open finding, an expired false positive among them, since it can be marked again (decision 9), with Mark
+                   resolved beside it, outline; and Reopen, the accent, alone for a Suppressed or Resolved finding. All are
+                   disabled while a save of this finding runs, so a second click makes no second save, which would find the
+                   finding already changed and show the Changed bar after the person's own success (Issue 5 plan, Review
+                   Focus 4). *@
                 @if (finding.State == FindingState.Open)
                 {
-                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@(() => MarkFalsePositiveAsync(finding))">Mark false positive</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(_savingId == finding.Id)" OnClick="@(() => MarkFalsePositiveAsync(finding))">Mark false positive</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Outline" Disabled="@(_savingId == finding.Id)" OnClick="@(() => MarkResolvedAsync(finding))">Mark resolved</FluentButton>
+                }
+                else
+                {
+                    <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(_savingId == finding.Id)" OnClick="@(() => ReopenAsync(finding))">Reopen</FluentButton>
                 }
             </div>
         </div>
@@ -294,11 +312,24 @@
     // A read succeeded and no finding has this Id
     private bool _notFound;
 
-    // The last Mark false positive found the finding changed, so nothing was saved: the Changed bar (decision 41)
+    // The last save found the finding changed, so nothing was saved: the Changed bar (decision 41)
     private bool _changed;
+
+    // The last Mark resolved, Reopen or Undo could not be saved: the Failed bar (decisions 41 and 46)
+    private bool _saveFailed;
+
+    // The finding whose Mark resolved or Reopen is saving, null when none is: its header buttons are disabled until the save
+    // and the read that follows it have ended, so a button is never enabled beside the state it was clicked in. The finding
+    // and not a flag, so a save still running for the finding the person has gone Back from does not disable the buttons of
+    // the next one (Issue 5 plan, Review Focus 4).
+    private int? _savingId;
 
     // The page's Mark false positive dialog, which the header's button opens (decision 39)
     private MarkFalsePositiveDialog _markDialog = null!;
+
+    // The toasts a save ends in, and Undo on two of them, which saves with its own token and so outlives the page (decision 47).
+    // Made first thing in OnInitializedAsync, as the reader is: it uses the services injected after the page is constructed.
+    private TriageToasts _toasts = null!;
 
     // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
     // closes. Its reads are numbered, so the answer for a finding no longer shown never replaces the newer one's (Issue 4a
@@ -320,6 +351,7 @@
     protected override async Task OnInitializedAsync()
     {
         _shownId = Id;
+        _toasts = new TriageToasts(Notifications, Triage, AfterUndoAsync);
 
         // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
         // (decision 38, as decision 33). Logged by the page, so the lines keep its logger category (Issue 4a design,
@@ -365,6 +397,7 @@
         _finding = null;
         _notFound = false;
         _changed = false;
+        _saveFailed = false;
         await _live.ReadAsync();
     }
 
@@ -410,17 +443,110 @@
             return;
         }
 
-        // A Changed bar for an earlier try no longer says what happened last
-        _changed = outcome == TriageOutcome.Changed;
-        if (outcome == TriageOutcome.Saved)
+        await ShowOutcomeAsync(outcome.Value, () => _toasts.MarkedFalsePositive(finding.Id, name.ToString()));
+    }
+
+    // The header's Mark resolved: saved at once, with no dialog (decisions 42 and 47)
+    private Task MarkResolvedAsync(FindingDetail finding)
+    {
+        return SaveAsync(finding, token => Triage.MarkResolvedAsync(finding.Id, token), () => _toasts.MarkedResolved(finding.Id));
+    }
+
+    // The header's Reopen, from the state the page shows, Suppressed or Resolved (decisions 43 and 45)
+    private Task ReopenAsync(FindingDetail finding)
+    {
+        FindingState shown = finding.State;
+        FindingName name = NameOf(finding);
+        return SaveAsync(finding, token => Triage.ReopenAsync(finding.Id, shown, token), () => _toasts.Reopened(name.ToString()));
+    }
+
+    // A save from the header that has no dialog. It takes the page's own token, so a page closed mid-save cancels it and rolls
+    // it back, which is not a failed save (decision 46).
+    private async Task SaveAsync(FindingDetail finding, Func<CancellationToken, Task<TriageOutcome>> save, Action showToast)
+    {
+        // The buttons are disabled while it saves; a click that slips in before the render saves nothing more (Issue 5 plan,
+        // Review Focus 4)
+        if (_savingId == finding.Id)
         {
-            // Not awaited: Fluent's toast completes only when it closes, and the page does not wait for it. Undo needs
-            // Reopen, which arrives with its own task (decision 47).
-            _ = Notifications.ShowSuccessToastAsync("Marked false positive", $"{name}.");
+            return;
         }
 
-        // At once, not at the next 10-second re-read, so the badge, the state bar and the buttons change in place (decision 41)
+        _savingId = finding.Id;
+        try
+        {
+            TriageOutcome outcome;
+            try
+            {
+                outcome = await save(_live.Stopping);
+            }
+            catch (OperationCanceledException) when (_live.Stopping.IsCancellationRequested)
+            {
+                // The page closed while it saved: the save was cancelled, and there is nothing to show it on
+                return;
+            }
+
+            // The page closed just as the save ended, or Back or Forward took it to another finding meanwhile
+            if (_live.Stopping.IsCancellationRequested || finding.Id != _shownId)
+            {
+                return;
+            }
+
+            await ShowOutcomeAsync(outcome, showToast);
+        }
+        finally
+        {
+            // Only its own: another finding's save may have started since, if Back or Forward took the page there
+            if (_savingId == finding.Id)
+            {
+                _savingId = null;
+            }
+        }
+    }
+
+    // What the person is told of a save, whichever action made it: Saved gives the toast and takes the bars away, since they no
+    // longer say what happened last; Changed gives the Changed bar; Failed gives the Failed bar, and reads nothing, since
+    // nothing changed. Saved and Changed read at once, not at the next 10-second re-read, so the badge, the state bar and the
+    // buttons change in place (decisions 41 and 46).
+    private async Task ShowOutcomeAsync(TriageOutcome outcome, Action showToast)
+    {
+        _changed = outcome == TriageOutcome.Changed;
+        _saveFailed = outcome == TriageOutcome.Failed;
+        if (outcome == TriageOutcome.Failed)
+        {
+            return;
+        }
+
+        if (outcome == TriageOutcome.Saved)
+        {
+            showToast();
+        }
+
         await _live.ReadAsync();
+    }
+
+    // What Undo shows, told once its save has ended. The toast outlives the page, so Undo has saved whether the page is still
+    // open or not, and draws only while it is, and is still showing that finding: a closed page has no bar to show and nothing
+    // to read, and touching it would only fail, and another finding's page must not be told of this one's change (decision
+    // 47; Issue 5 plan, Review Focus 5). Undo is Fluent's callback, not an event of this page, so what it draws goes through
+    // the page's own dispatcher, and the page is checked again there, since it may have closed or moved on since.
+    private async Task AfterUndoAsync(int findingId, TriageOutcome outcome)
+    {
+        if (_live.Stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await InvokeAsync(async () =>
+        {
+            if (_live.Stopping.IsCancellationRequested || findingId != _shownId)
+            {
+                return;
+            }
+
+            // No toast of its own: the finding changes in place, and the toast that held Undo closes as it ends
+            await ShowOutcomeAsync(outcome, () => { });
+            StateHasChanged();
+        });
     }
 
     // The rule's title, or for a package finding the package, its version and what is wrong with it (decision 14)

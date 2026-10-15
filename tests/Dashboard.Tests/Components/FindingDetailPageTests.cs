@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using AngleSharp.Dom;
 using Bunit;
@@ -24,8 +25,9 @@ namespace Dashboard.Tests.Components
 {
     // A finding's own page (#129): its states, its header, the state bar that says why it is in its state, the Where, What,
     // Evidence and History cards, the way back to the list, and the re-read every 10 seconds on a fake clock (Issue 5 design,
-    // decisions 34 to 38; Issue 5 plan, Review Focus 2). The page is rendered by its Id parameter, as the router gives it.
-    // The header's Mark false positive opens the Mark false positive dialog the page draws.
+    // decisions 34 to 38, 42 to 47; Issue 5 plan, Review Focus 2, 4 and 5). The page is rendered by its Id parameter, as the
+    // router gives it. The header's Mark false positive opens the Mark false positive dialog the page draws; Mark resolved and
+    // Reopen save at once; and the toasts of the first two have an Undo.
     [TestFixture]
     public class FindingDetailPageTests
     {
@@ -193,37 +195,28 @@ namespace Dashboard.Tests.Components
             }
         }
 
-        // FindingDetail.dc.html: an Open finding, an expired false positive among them, has Mark false positive on the right of
-        // the header, the accent button, the page's one primary action (decision 34)
-        [TestCase("Open")]
-        [TestCase("SuppressionExpired")]
-        public void Header_OpenFinding_HasMarkFalsePositive(string state)
+        // FindingDetail.dc.html and FindingDetailSuppressed.dc.html: the header's buttons by state, on the right (decision 34). An
+        // Open finding, an expired false positive among them since it counts as Open, has Mark false positive, the accent
+        // button, the page's one primary action, and beside it Mark resolved, outline. A Suppressed or Resolved finding has
+        // Reopen alone, in the accent, in place of the others.
+        [TestCase("Open", "Mark false positive (primary), Mark resolved (outline)")]
+        [TestCase("SuppressionExpired", "Mark false positive (primary), Mark resolved (outline)")]
+        [TestCase("ReopenedByTheScanner", "Mark false positive (primary), Mark resolved (outline)")]
+        [TestCase("SuppressedUntil", "Reopen (primary)")]
+        [TestCase("SuppressedForGood", "Reopen (primary)")]
+        [TestCase("ResolvedByAPerson", "Reopen (primary)")]
+        [TestCase("ResolvedByTheScanner", "Reopen (primary)")]
+        public void Header_ForEachState_HasItsActions(string state, string expected)
         {
             using (BunitContext context = PageContext(FakeFindingQueries.ReturningDetail(DetailIn(state)), out _, out _, out _))
             {
                 IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
 
-                IElement button = page.FindAll(".header .actions fluent-button").Single();
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(TextOf(button), Is.EqualTo("Mark false positive"));
-                    Assert.That(button.GetAttribute("appearance"), Is.EqualTo("primary"));
+                    Assert.That(Buttons(page), Is.EqualTo(expected));
+                    Assert.That(page.FindAll(".header .actions fluent-button").Select(button => button.HasAttribute("disabled")), Has.All.False);
                 }
-            }
-        }
-
-        // A false positive or a resolved finding cannot be marked false positive; its Reopen arrives with its own task, since no
-        // button does nothing (decision 34)
-        [TestCase("SuppressedUntil")]
-        [TestCase("SuppressedForGood")]
-        [TestCase("ResolvedByAPerson")]
-        public void Header_SuppressedOrResolvedFinding_HasNoMarkFalsePositive(string state)
-        {
-            using (BunitContext context = PageContext(FakeFindingQueries.ReturningDetail(DetailIn(state)), out _, out _, out _))
-            {
-                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
-
-                Assert.That(page.FindAll(".header .actions fluent-button"), Is.Empty);
             }
         }
 
@@ -237,7 +230,7 @@ namespace Dashboard.Tests.Components
             {
                 IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
 
-                page.Find(".header .actions fluent-button").Click();
+                HeaderButton(page, "Mark false positive").Click();
                 page.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(page));
                 string subtitle = MarkFalsePositiveDialogDriver.Subtitle(page);
                 MarkFalsePositiveDialogDriver.ConfirmWith(page, "Only runs against the test database");
@@ -264,7 +257,7 @@ namespace Dashboard.Tests.Components
             {
                 IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
 
-                page.Find(".header .actions fluent-button").Click();
+                HeaderButton(page, "Mark false positive").Click();
                 page.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(page));
                 MarkFalsePositiveDialogDriver.ConfirmWith(page, "Only runs against the test database");
                 page.WaitForState(() => queries.GetCalls == 2 && TextOf(page.Find(".title-line .finding-status fluent-badge")) == "Suppressed · until 12 Nov");
@@ -273,8 +266,30 @@ namespace Dashboard.Tests.Components
                 {
                     Assert.That(MarkFalsePositiveDialogDriver.IsOpen(page), Is.False);
                     Assert.That(notifications.SuccessToasts, Is.EqualTo(new[] { "Marked false positive SQL built from strings." }));
-                    Assert.That(page.FindAll(".header .actions fluent-button"), Is.Empty);
+                    Assert.That(Buttons(page), Is.EqualTo("Reopen (primary)"));
                     Assert.That(page.FindAll("fluent-message-bar[intent='warning']"), Is.Empty);
+                }
+            }
+        }
+
+        // The toast of a saved false positive has an Undo action as well as the finding's name (decision 47)
+        [Test]
+        public void MarkFalsePositive_Saved_ToastHasUndo()
+        {
+            FakeNotificationService notifications = new FakeNotificationService();
+            using (BunitContext context = TriageContext(FakeFindingQueries.ReturningDetail(SampleFindings.Detail(40, 4)), new FakeFindingTriage(), notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                MarkFalsePositiveFromTheHeader(page);
+                page.WaitForState(() => notifications.Toasts.Count == 1);
+
+                ShownToast toast = notifications.Toasts.Single();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(toast.Title, Is.EqualTo("Marked false positive"));
+                    Assert.That(toast.Message, Is.EqualTo("SQL built from strings."));
+                    Assert.That(toast.ActionLabel, Is.EqualTo("Undo"));
                 }
             }
         }
@@ -293,7 +308,7 @@ namespace Dashboard.Tests.Components
             {
                 IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
 
-                page.Find(".header .actions fluent-button").Click();
+                HeaderButton(page, "Mark false positive").Click();
                 page.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(page));
                 MarkFalsePositiveDialogDriver.ConfirmWith(page, "Only runs against the test database");
                 page.WaitForState(() => queries.GetCalls == 2 && page.FindAll("fluent-message-bar[intent='warning']").Count == 1);
@@ -304,6 +319,411 @@ namespace Dashboard.Tests.Components
                     Assert.That(TextOf(bar), Is.EqualTo("This finding changed before your change was saved, so nothing was saved. It now shows its latest state."));
                     Assert.That(TextOf(page.Find(".title-line .finding-status fluent-badge")), Is.EqualTo("Resolved"));
                     Assert.That(notifications.SuccessToasts, Is.Empty);
+                }
+            }
+        }
+
+        // Mark resolved
+        // -----------------------------------------------------------------------------------------------------------------
+
+        // Mark resolved saves at once, with no dialog, and the page reads again so the badge, the state bar and the buttons change in
+        // place. The toast says what the next scan does, with an Undo action (decisions 41, 42 and 47).
+        [Test]
+        public void MarkResolved_Saved_ShowsItsToastWithUndo()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && TextOf(page.Find(".title-line .finding-status fluent-badge")) == "Resolved");
+
+                ShownToast toast = notifications.Toasts.Single();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.Calls, Is.EqualTo(new[] { new TriageCall("MarkResolvedAsync", 40, null, null, null) }));
+                    Assert.That(triage.LastToken.CanBeCanceled, Is.True, "The page's own token, so a page closed mid-save cancels it");
+                    Assert.That(toast.Title, Is.EqualTo("Marked resolved"));
+                    Assert.That(toast.Message, Is.EqualTo("The next scan reopens it if the code is still there."));
+                    Assert.That(toast.ActionLabel, Is.EqualTo("Undo"));
+                    Assert.That(Buttons(page), Is.EqualTo("Reopen (primary)"));
+                    Assert.That(page.FindAll("fluent-message-bar[intent='warning'], fluent-message-bar[intent='error']"), Is.Empty);
+                }
+            }
+        }
+
+        // Changed: the finding was no longer Open, so nothing was saved and there is no toast; the page reads again at once and
+        // says so in the warning bar, with the latest state (decisions 41 and 42)
+        [Test]
+        public void MarkResolved_Changed_ShowsTheChangedBar()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("SuppressedForGood")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            using (BunitContext context = TriageContext(queries, new FakeFindingTriage { Outcome = TriageOutcome.Changed }, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && page.FindAll("fluent-message-bar[intent='warning']").Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find("fluent-message-bar[intent='warning']")), Is.EqualTo("This finding changed before your change was saved, so nothing was saved. It now shows its latest state."));
+                    Assert.That(TextOf(page.Find(".title-line .finding-status fluent-badge")), Is.EqualTo("Suppressed"));
+                    Assert.That(notifications.Toasts, Is.Empty);
+                }
+            }
+        }
+
+        // Failed: nothing was saved, so there is no toast and no read; the page says so in an error bar, the buttons are enabled
+        // again so the save can be tried again, and a save that is saved takes the bar away (decisions 41 and 46)
+        [Test]
+        public void MarkResolved_Failed_ShowsTheErrorBar()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.ReturningDetail(DetailIn("Open"));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage { Outcome = TriageOutcome.Failed };
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => page.FindAll("fluent-message-bar[intent='error']").Count == 1);
+
+                IElement bar = page.Find("fluent-message-bar[intent='error']");
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(bar), Is.EqualTo("Can't save the change right now. The error is in the log."));
+                    Assert.That(bar.QuerySelector("fluent-button"), Is.Null, "Only the grid's bar can be dismissed");
+                    Assert.That(page.FindAll(".header .actions fluent-button").Select(button => button.HasAttribute("disabled")), Has.All.False);
+                    Assert.That(notifications.Toasts, Is.Empty);
+                    Assert.That(queries.GetCalls, Is.EqualTo(1), "Nothing changed, so nothing is read");
+                }
+
+                triage.Outcome = TriageOutcome.Saved;
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => page.FindAll("fluent-message-bar").Count == 0);
+                Assert.That(notifications.Toasts, Has.Count.EqualTo(1));
+            }
+        }
+
+        // Review Focus 4: a button clicked twice quickly. The second Mark resolved would find the finding already Resolved and
+        // show the "changed" bar after the person's own success, so the header's buttons are disabled while the save runs, and
+        // one save is made.
+        [Test]
+        public async Task MarkResolved_ClickedTwice_ResolvesOnce()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")));
+            FakeFindingTriage triage = new FakeFindingTriage();
+            TaskCompletionSource<TriageOutcome> firstSave = triage.Hold();
+            FakeNotificationService notifications = new FakeNotificationService();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => triage.Calls.Count == 1);
+                IReadOnlyList<bool> disabledWhileSaving = page.FindAll(".header .actions fluent-button").Select(button => button.HasAttribute("disabled")).ToList();
+                HeaderButton(page, "Mark resolved").Click();
+                await AfterQueuedWorkAsync(context);
+                int callsWhileSaving = triage.Calls.Count;
+
+                firstSave.SetResult(TriageOutcome.Saved);
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(disabledWhileSaving, Is.EqualTo(new[] { true, true }));
+                    Assert.That(callsWhileSaving, Is.EqualTo(1));
+                    Assert.That(triage.Calls, Has.Count.EqualTo(1));
+                    Assert.That(page.FindAll("fluent-message-bar[intent='warning'], fluent-message-bar[intent='error']"), Is.Empty, "No Changed bar after the person's own success");
+                    Assert.That(notifications.Toasts, Has.Count.EqualTo(1));
+                }
+            }
+        }
+
+        // The page closes while Mark resolved saves: the save is given the page's own token and is cancelled with it, which is
+        // neither a failed save nor a change, so the page shows nothing, reads nothing and throws nothing (decision 46)
+        [Test]
+        public async Task MarkResolved_WhenThePageClosesMidSave_CancelsTheSaveAndShowsNothing()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.ReturningDetail(DetailIn("Open"));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            triage.Hold();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => triage.Calls.Count == 1);
+
+                await context.DisposeComponentsAsync();
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.LastToken.IsCancellationRequested, Is.True);
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                    Assert.That(notifications.Toasts, Is.Empty);
+                    Assert.That(queries.GetCalls, Is.EqualTo(1));
+                }
+            }
+        }
+
+        // Reopen
+        // -----------------------------------------------------------------------------------------------------------------
+
+        // Reopen saves at once, from the state the page shows, with no dialog, and the page reads again so the finding is Open
+        // with Mark false positive and Mark resolved back. The toast names the finding and has no action: Reopen is undone by
+        // marking the finding again (decisions 41, 43, 45 and 47).
+        [TestCase("SuppressedUntil", FindingState.Suppressed)]
+        [TestCase("SuppressedForGood", FindingState.Suppressed)]
+        [TestCase("ResolvedByAPerson", FindingState.Resolved)]
+        [TestCase("ResolvedByTheScanner", FindingState.Resolved)]
+        public void Reopen_Saved_ShowsItsToast(string state, FindingState shown)
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn(state)),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                HeaderButton(page, "Reopen").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && TextOf(page.Find(".title-line .finding-status fluent-badge")) == "Open");
+
+                ShownToast toast = notifications.Toasts.Single();
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.Calls, Is.EqualTo(new[] { new TriageCall("ReopenAsync", 40, null, null, shown) }));
+                    Assert.That(triage.LastToken.CanBeCanceled, Is.True, "The page's own token, so a page closed mid-save cancels it");
+                    Assert.That(toast.Title, Is.EqualTo("Reopened"));
+                    Assert.That(toast.Message, Is.EqualTo("SQL built from strings."));
+                    Assert.That(toast.ActionLabel, Is.Null);
+                    Assert.That(toast.Action, Is.Null);
+                    Assert.That(Buttons(page), Is.EqualTo("Mark false positive (primary), Mark resolved (outline)"));
+                    Assert.That(page.FindAll("fluent-message-bar[intent='warning'], fluent-message-bar[intent='error']"), Is.Empty);
+                }
+            }
+        }
+
+        // Changed: the finding was not in the state the page showed, so nothing was saved and there is no toast; the page reads
+        // again and says so in the warning bar, with the latest state (decisions 41 and 43)
+        [Test]
+        public void Reopen_Changed_ShowsTheChangedBar()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("SuppressedForGood")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByTheScanner")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            using (BunitContext context = TriageContext(queries, new FakeFindingTriage { Outcome = TriageOutcome.Changed }, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                HeaderButton(page, "Reopen").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && page.FindAll("fluent-message-bar[intent='warning']").Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find(".title-line .finding-status fluent-badge")), Is.EqualTo("Resolved"));
+                    Assert.That(notifications.Toasts, Is.Empty);
+                }
+            }
+        }
+
+        // Failed: as Mark resolved, an error bar, no toast and no read (decisions 41 and 46)
+        [Test]
+        public void Reopen_Failed_ShowsTheErrorBar()
+        {
+            FakeFindingQueries queries = FakeFindingQueries.ReturningDetail(DetailIn("SuppressedForGood"));
+            FakeNotificationService notifications = new FakeNotificationService();
+            using (BunitContext context = TriageContext(queries, new FakeFindingTriage { Outcome = TriageOutcome.Failed }, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+
+                HeaderButton(page, "Reopen").Click();
+                page.WaitForState(() => page.FindAll("fluent-message-bar[intent='error']").Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find("fluent-message-bar[intent='error']")), Is.EqualTo("Can't save the change right now. The error is in the log."));
+                    Assert.That(Buttons(page), Is.EqualTo("Reopen (primary)"));
+                    Assert.That(notifications.Toasts, Is.Empty);
+                    Assert.That(queries.GetCalls, Is.EqualTo(1));
+                }
+            }
+        }
+
+        // Undo
+        // -----------------------------------------------------------------------------------------------------------------
+
+        // Undo reopens the finding from the state just saved, with a token of its own, and the page reads again so the finding
+        // is Open once more, with no toast of its own and no bar (decision 47)
+        [TestCase("MarkFalsePositive", "SuppressedUntil", FindingState.Suppressed)]
+        [TestCase("MarkResolved", "ResolvedByAPerson", FindingState.Resolved)]
+        public async Task Undo_ReopensFromTheStateJustSaved(string action, string savedState, FindingState saved)
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn(savedState)),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                Act(page, action);
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+
+                await notifications.ClickActionAsync();
+                page.WaitForState(() => queries.GetCalls == 3 && TextOf(page.Find(".title-line .finding-status fluent-badge")) == "Open");
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.Calls.Select(call => (call.Method, call.FindingId, call.State)), Is.EqualTo(new (string, int, FindingState?)[]
+                    {
+                        (action == "MarkResolved" ? "MarkResolvedAsync" : "MarkFalsePositiveAsync", 40, null),
+                        ("ReopenAsync", 40, saved)
+                    }));
+                    Assert.That(triage.LastToken.CanBeCanceled, Is.False, "Its own token, not the page's");
+                    Assert.That(notifications.Toasts, Has.Count.EqualTo(1));
+                    Assert.That(Buttons(page), Is.EqualTo("Mark false positive (primary), Mark resolved (outline)"));
+                    Assert.That(page.FindAll("fluent-message-bar[intent='warning'], fluent-message-bar[intent='error']"), Is.Empty);
+                }
+            }
+        }
+
+        // Undo after something else changed the finding: nothing is saved, and the page says so in the Changed bar and shows the
+        // latest state (decisions 41 and 47)
+        [Test]
+        public async Task Undo_AfterTheFindingChanged_ShowsTheChangedBar()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("SuppressedForGood")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+                triage.Outcome = TriageOutcome.Changed;
+
+                await notifications.ClickActionAsync();
+                page.WaitForState(() => queries.GetCalls == 3 && page.FindAll("fluent-message-bar[intent='warning']").Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find("fluent-message-bar[intent='warning']")), Does.StartWith("This finding changed before your change was saved"));
+                    Assert.That(TextOf(page.Find(".title-line .finding-status fluent-badge")), Is.EqualTo("Suppressed"));
+                }
+            }
+        }
+
+        // Undo when the save fails: the page shows the Failed bar, and nothing is read since nothing changed (decision 46)
+        [Test]
+        public async Task Undo_Failed_ShowsTheErrorBar()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+                triage.Outcome = TriageOutcome.Failed;
+
+                await notifications.ClickActionAsync();
+                page.WaitForState(() => page.FindAll("fluent-message-bar[intent='error']").Count == 1);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(TextOf(page.Find("fluent-message-bar[intent='error']")), Is.EqualTo("Can't save the change right now. The error is in the log."));
+                    Assert.That(queries.GetCalls, Is.EqualTo(2));
+                }
+            }
+        }
+
+        // Review Focus 5: the toast outlives the page. Undo clicked after leaving still reopens the finding, with its own token
+        // and not the closed page's, which is cancelled, and touches nothing of the closed page: a closed page that was told
+        // would read again to show the outcome, and it reads nothing (decision 47)
+        [Test]
+        public async Task Undo_AfterThePageClosed_StillReopens()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+                CancellationToken pagesToken = triage.LastToken;
+                await context.DisposeComponentsAsync();
+                triage.Outcome = TriageOutcome.Changed;
+
+                await notifications.ClickActionAsync();
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.Calls.Last(), Is.EqualTo(new TriageCall("ReopenAsync", 40, null, null, FindingState.Resolved)));
+                    Assert.That(pagesToken.IsCancellationRequested, Is.True, "The page's token is cancelled by its closing");
+                    Assert.That(triage.LastToken.CanBeCanceled, Is.False, "Undo's own token, which the closing cannot cancel");
+                    Assert.That(queries.GetCalls, Is.EqualTo(2), "The closed page reads again for nothing, and so shows no Changed bar");
+                    Assert.That(context.Renderer.UnhandledException.IsCompleted, Is.False, "Something the page did threw");
+                }
+            }
+        }
+
+        // Back or Forward to another finding between the save and Undo: Undo still reopens the first finding, but its outcome
+        // is no news on the page that now shows another one, which reads nothing and draws no bar for it
+        [Test]
+        public async Task Undo_AfterAnotherFindingIsShown_ReopensAndDrawsNothing()
+        {
+            FakeFindingQueries queries = new FakeFindingQueries().WithDetails(
+                _ => Task.FromResult<FindingDetail?>(DetailIn("Open")),
+                _ => Task.FromResult<FindingDetail?>(DetailIn("ResolvedByAPerson")),
+                _ => Task.FromResult<FindingDetail?>(SampleFindings.Detail(41, 4)));
+            FakeNotificationService notifications = new FakeNotificationService();
+            FakeFindingTriage triage = new FakeFindingTriage();
+            using (BunitContext context = TriageContext(queries, triage, notifications))
+            {
+                IRenderedComponent<FindingDetailPage> page = WhenRead(context, 40);
+                HeaderButton(page, "Mark resolved").Click();
+                page.WaitForState(() => queries.GetCalls == 2 && Buttons(page) == "Reopen (primary)");
+                page.Render(parameters => parameters.Add(component => component.Id, 41));
+                page.WaitForState(() => queries.GetCalls == 3 && page.FindAll("h1").Count == 1);
+                triage.Outcome = TriageOutcome.Changed;
+
+                await notifications.ClickActionAsync();
+                await AfterQueuedWorkAsync(context);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(triage.Calls.Last(), Is.EqualTo(new TriageCall("ReopenAsync", 40, null, null, FindingState.Resolved)));
+                    Assert.That(queries.GetIds, Is.EqualTo(new[] { 40, 40, 41 }));
+                    Assert.That(page.FindAll("fluent-message-bar"), Is.Empty);
+                    Assert.That(TextOf(page.Find("nav[aria-label='Breadcrumb'] [aria-current='page']")), Is.EqualTo("SQL built from strings"));
+                    Assert.That(page.FindAll(".meta .item").Select(TextOf), Does.Contain("Finding 41"));
                 }
             }
         }
@@ -1360,6 +1780,40 @@ namespace Dashboard.Tests.Components
         private static async Task AfterQueuedWorkAsync(BunitContext context)
         {
             await context.Renderer.Dispatcher.InvokeAsync(() => { });
+        }
+
+        // The header's buttons as a person reads them, each as "Label (appearance)", in order
+        private static string Buttons(IRenderedComponent<FindingDetailPage> page)
+        {
+            return string.Join(", ", page.FindAll(".header .actions fluent-button").Select(button => $"{TextOf(button)} ({button.GetAttribute("appearance")})"));
+        }
+
+        // The header's button with this label
+        private static IElement HeaderButton(IRenderedComponent<FindingDetailPage> page, string label)
+        {
+            return page.FindAll(".header .actions fluent-button").Single(button => TextOf(button) == label);
+        }
+
+        // Marks the finding false positive from the header through the dialog, and waits until the dialog has gone
+        private static void MarkFalsePositiveFromTheHeader(IRenderedComponent<FindingDetailPage> page)
+        {
+            HeaderButton(page, "Mark false positive").Click();
+            page.WaitForState(() => MarkFalsePositiveDialogDriver.IsOpen(page));
+            MarkFalsePositiveDialogDriver.ConfirmWith(page, "Only runs against the test database");
+            page.WaitForState(() => !MarkFalsePositiveDialogDriver.IsOpen(page));
+        }
+
+        // The action a test names, from the header: Mark false positive through its dialog, or Mark resolved at once
+        private static void Act(IRenderedComponent<FindingDetailPage> page, string action)
+        {
+            if (action == "MarkResolved")
+            {
+                HeaderButton(page, "Mark resolved").Click();
+            }
+            else
+            {
+                MarkFalsePositiveFromTheHeader(page);
+            }
         }
 
         // Finding 40 of ProblemApp, a code pattern, in one of the states decision 36 words. The false positive was marked on

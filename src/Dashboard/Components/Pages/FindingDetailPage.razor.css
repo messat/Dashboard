@@ -88,7 +88,7 @@ h1 .detail {
     gap: var(--spacingHorizontalXS);
 }
 
-/* The header's buttons, which arrive with the triage tasks, on the right */
+/* The header's buttons, on the right: Mark false positive and Mark resolved, or Reopen */
 .actions {
     display: flex;
     flex-wrap: wrap;
