@@ -287,6 +287,19 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // The donut sits beside the bar chart, in the same row (decision 28)
+        [Test]
+        public void Render_ShowsTheDonutBesideTheBarChart()
+        {
+            using (BunitContext context = PageContext(FakeHomeQueries.Returning(SampleHome.Local()), out _, out _, out _))
+            {
+                IRenderedComponent<Home> home = context.Render<Home>();
+
+                home.WaitForAssertion(() => Assert.That(home.FindAll(".charts > section").Select(section => section.GetAttribute("aria-label")),
+                    Is.EqualTo(new[] { "Open findings per repository", "Open findings by type" })));
+            }
+        }
+
         // Fluent's context with the page's services: the queries, a clock at SampleHome.Now that only the test moves, a logger
         // the test can read, and the persisted component state a test can play prerendering with
         private static BunitContext PageContext(FakeHomeQueries queries, out FakeTimeProvider clock, out FakeLogger<Home> logger, out BunitPersistentComponentState state)

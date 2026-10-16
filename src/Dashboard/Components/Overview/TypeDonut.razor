@@ -1,0 +1,111 @@
+@using System.Globalization
+@using Dashboard.Data
+
+@* Open findings by type, an inline SVG ring with no chart library (DASH-ADR-003; Issue 6 design, decisions 17 to 23). Each
+   slice is a link for the mouse, out of the Tab order and hidden from screen readers; the legend rows link to the same
+   places and are the way in for the keyboard and screen readers, so three choices are three Tab stops, not six (decision 19).
+   Hovering a slice, or hovering or focusing its row, highlights both, in CSS alone, so a mouse movement never goes to the
+   server (decision 21). Null while the first read runs: the heading stays, with the spinner (decision 30). *@
+<section class="chart-card @(Donut is null ? "is-loading" : null)" aria-label="Open findings by type">
+    <div class="titles">
+        <h2>Open findings by type</h2>
+        <p class="caption">Click a slice or a label to filter Findings.</p>
+    </div>
+
+    @if (Donut is null)
+    {
+        <div class="loading">
+            <FluentSpinner />
+        </div>
+    }
+    else
+    {
+        <div class="donut">
+            @* The ring starts at 12 o'clock and runs clockwise: the slices are arcs on the track's circle, rotated a quarter
+               turn back (decision 18) *@
+            <svg width="180" height="180" viewBox="0 0 180 180" aria-hidden="true">
+                <circle class="track" cx="90" cy="90" r="@Number(HomeFigures.DonutRadius)" />
+                <g transform="rotate(-90 90 90)">
+                    @foreach (DonutSlice slice in Donut.Slices.Where(slice => slice.Length > 0))
+                    {
+                        <a class="slice @TypeClass(slice.Type)" id="@SliceId(slice)" href="@slice.Href" tabindex="-1">
+                            @* The slice's tooltip. Fluent's cannot place itself against an SVG element, and showed at the
+                               page's top-left corner, so the slice carries an SVG title, as the design allows (decision 22) *@
+                            <title>@Tooltip(slice)</title>
+                            <circle cx="90" cy="90" r="@Number(HomeFigures.DonutRadius)"
+                                    stroke-dasharray="@($"{Number(slice.Length)} {Number(HomeFigures.DonutCircumference - slice.Length)}")"
+                                    stroke-dashoffset="@DashOffset(slice)" />
+                        </a>
+                    }
+                </g>
+                <text class="centre-total" x="90" y="86" text-anchor="middle">@Donut.Total</text>
+                <text class="centre-label" x="90" y="106" text-anchor="middle">open</text>
+            </svg>
+
+            <div class="legend">
+                @foreach (DonutSlice slice in Donut.Slices)
+                {
+                    @* Kept at 0, so the order is learned (decision 20) *@
+                    <a class="legend-row @TypeClass(slice.Type)" href="@slice.Href" aria-label="@Named(slice)">
+                        <span class="swatch"></span>
+                        <PlainIcon Value="@FindingTypeIcon.IconFor(slice.Type)" />
+                        <span class="type">@slice.Label</span>
+                        <span class="count">@slice.Count</span>
+                    </a>
+                }
+            </div>
+
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public Donut? Donut { get; set; }
+
+    // "Packages · 19 of 57 (33%)", then the hint on a line of its own
+    private string Tooltip(DonutSlice slice)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{slice.Label} · {slice.Count} of {Donut!.Total} ({slice.Percent}%)\nClick to filter Findings by type");
+    }
+
+    // The slice's id: donut-secret, donut-package or donut-code-pattern
+    private static string SliceId(DonutSlice slice)
+    {
+        return "donut-" + TypeName(slice.Type);
+    }
+
+    // The colour classes in TypeDonut.razor.css, from tokens.css: type-secret, type-package and type-code-pattern
+    private static string TypeClass(ScannerType type)
+    {
+        return "type-" + TypeName(type);
+    }
+
+    private static string TypeName(ScannerType type)
+    {
+        return type switch
+        {
+            ScannerType.Secret => "secret",
+            ScannerType.Package => "package",
+            _ => "code-pattern"
+        };
+    }
+
+    // "Secrets: 28 of 57 open findings", what a screen reader names the row by
+    private string Named(DonutSlice slice)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{slice.Label}: {slice.Count} of {Donut!.Total} open findings");
+    }
+
+    // A negative offset moves the arc's start round the ring. The first slice's is 0, not "-0", which negating zero would write.
+    private static string DashOffset(DonutSlice slice)
+    {
+        return slice.Offset == 0 ? "0" : Number(-slice.Offset);
+    }
+
+    // An SVG length in the invariant culture, so a comma never becomes the decimal point
+    private static string Number(double value)
+    {
+        return value.ToString("0.####", CultureInfo.InvariantCulture);
+    }
+}

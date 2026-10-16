@@ -1,0 +1,10 @@
+@* A 16 px Fluent icon drawn as its own SVG, in the colour of the text around it, for icons inside Home's links. FluentIcon
+   binds click and key handlers, and nothing inside a link may answer a click or a key, so Enter follows the link once and a
+   middle click opens a new tab (Issue 6 plan, Review Focus 5). Decoration only: hidden from screen readers, as the link's
+   own words name it. The icon's content is Fluent's own SVG paths, from the Icons package. *@
+<svg class="plain-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">@((MarkupString)Value.Content)</svg>
+
+@code {
+    [Parameter, EditorRequired]
+    public Icon Value { get; set; } = null!;
+}

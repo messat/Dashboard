@@ -1,0 +1,5 @@
+/* The icon takes the colour of the text around it and keeps its size in a flex row */
+.plain-icon {
+    flex: none;
+    fill: currentColor;
+}

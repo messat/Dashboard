@@ -44,6 +44,7 @@ else if (_overview is not null || !_live.Failed)
         @* The two chart cards share one row, the bar chart two parts to the donut's one (decision 28) *@
         <div class="charts">
             <RepositoryBars Chart="@(_overview is null ? null : HomeFigures.Bars(_overview))" />
+            <TypeDonut Donut="@(_overview is null ? null : HomeFigures.Donut(_overview))" />
         </div>
     </div>
 }

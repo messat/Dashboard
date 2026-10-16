@@ -212,6 +212,80 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Each slice is its share of the ring less a 2 px gap, the slices running Secrets, Packages, Code patterns from 12
+        // o'clock, so the lengths and gaps go once round the ring (decision 18)
+        [Test]
+        public void Donut_LengthsAndOffsets()
+        {
+            double ring = 2 * Math.PI * 70;
+
+            Donut donut = HomeFigures.Donut(SampleHome.Local());
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(donut.Total, Is.EqualTo(57));
+                Assert.That(donut.Slices.Select(slice => slice.Type), Is.EqualTo(new[] { ScannerType.Secret, ScannerType.Package, ScannerType.CodePattern }));
+                Assert.That(donut.Slices.Select(slice => slice.Label), Is.EqualTo(new[] { "Secrets", "Packages", "Code patterns" }));
+                Assert.That(donut.Slices.Select(slice => slice.Length), Is.EqualTo(new[] { (ring * 28 / 57) - 2, (ring * 19 / 57) - 2, (ring * 10 / 57) - 2 }).Within(0.01));
+                Assert.That(donut.Slices.Select(slice => slice.Offset), Is.EqualTo(new[] { 0, ring * 28 / 57, ring * 47 / 57 }).Within(0.01));
+                Assert.That(donut.Slices.Sum(slice => slice.Length + 2), Is.EqualTo(ring).Within(0.01));
+                Assert.That(donut.Slices.Select(slice => slice.Percent), Is.EqualTo(new[] { 49, 33, 18 }));
+                Assert.That(donut.Slices.Select(slice => slice.Href), Is.EqualTo(new[] { "/findings?type=Secret", "/findings?type=Package", "/findings?type=CodePattern" }));
+            }
+        }
+
+        [Test]
+        public void Donut_OneTypeAlone_IsTheWholeRingWithNoGap()
+        {
+            Donut donut = HomeFigures.Donut(SampleHome.Of(0, 5, 0, SampleHome.Repository(4, null, high: 5)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(donut.Slices.Select(slice => slice.Length), Is.EqualTo(new[] { 0, 2 * Math.PI * 70, 0 }).Within(0.01));
+                Assert.That(donut.Slices[1].Offset, Is.Zero);
+                Assert.That(donut.Slices[1].Percent, Is.EqualTo(100));
+            }
+        }
+
+        // A slice that is not zero is at least 4 px long, the difference taken from the largest (decision 18)
+        [Test]
+        public void Donut_ASmallSliceGetsTheMinimum_TakenFromTheLargest()
+        {
+            double ring = 2 * Math.PI * 70;
+
+            Donut donut = HomeFigures.Donut(SampleHome.Of(1, 0, 999, SampleHome.Repository(4, null, high: 1000)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(donut.Slices[0].Length, Is.EqualTo(4).Within(0.01));
+                Assert.That(donut.Slices[2].Length, Is.EqualTo(ring - 4 - (2 * 2)).Within(0.01));
+                Assert.That(donut.Slices[2].Offset, Is.EqualTo(4 + 2).Within(0.01));
+            }
+        }
+
+        // Nothing open: no slice to draw, the grey ring alone, and no percentage to divide by (Issue 6 plan, Review Focus 1)
+        [Test]
+        public void Donut_WhenNothingIsOpen_HasNoSlices()
+        {
+            Donut donut = HomeFigures.Donut(SampleHome.Of(0, 0, 0, SampleHome.Repository(4, null)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(donut.Total, Is.Zero);
+                Assert.That(donut.Slices, Has.Count.EqualTo(3));
+                Assert.That(donut.Slices.Select(slice => slice.Length), Has.All.Zero);
+                Assert.That(donut.Slices.Select(slice => slice.Percent), Has.All.Zero);
+            }
+        }
+
+        [Test]
+        public void Donut_PercentsRoundEachSliceOnItsOwn()
+        {
+            Donut donut = HomeFigures.Donut(SampleHome.Of(1, 1, 1, SampleHome.Repository(4, null, high: 3)));
+
+            Assert.That(donut.Slices.Select(slice => slice.Percent), Is.EqualTo(new[] { 33, 33, 33 }));
+        }
+
         private static StatCard Card(HomeOverview overview, string label)
         {
             return HomeFigures.Cards(overview, Now).Single(card => card.Label == label);

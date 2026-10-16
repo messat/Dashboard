@@ -1,0 +1,154 @@
+/* ChartSpec.dc.html's donut (Issue 6 design, decisions 17 to 23), from Fluent's tokens and tokens.css only: no colour in a
+   component or its markup (Issue 2 design, decision 7) */
+
+/* The card, one part in three of the chart row beside the bar chart's two, from 320 px (decision 28) */
+.chart-card {
+    flex: 1 1 320px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalM);
+    padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+}
+
+/* HomeLoading.dc.html: at least 320 px tall while the first read runs, the spinner in the middle */
+.chart-card.is-loading {
+    min-height: 320px;
+}
+
+.loading {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.titles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXXS);
+}
+
+/* 16/22 600 */
+h2 {
+    margin: 0;
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.caption {
+    margin: 0;
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The ring and the legend side by side, 20 px apart, wrapping when narrow */
+.donut {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingHorizontalXL);
+}
+
+/* The track: an 18 px stroke on a 70 px radius, in the Fluent neutral nearest the mockup's light grey (decision 18) */
+circle {
+    fill: none;
+    stroke-width: 18px;
+}
+
+.track {
+    stroke: var(--colorNeutralBackground4);
+}
+
+.slice circle {
+    transition: stroke-width 0.1s ease-out;
+}
+
+/* The total in the centre, 28 px 600, and "open" under it, 12 px muted */
+.centre-total {
+    fill: var(--colorNeutralForeground1);
+    font-size: var(--fontSizeHero700);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.centre-label {
+    fill: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+}
+
+.legend {
+    flex: 1 1 140px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXS);
+}
+
+/* A row: 32 px high, the swatch, the type's icon, the words and the count on the right, the whole row a link */
+.legend-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    height: 32px;
+    padding: 0 var(--spacingHorizontalS);
+    border-radius: var(--borderRadiusMedium);
+    color: var(--colorNeutralForeground1);
+    text-decoration: none;
+}
+
+.legend-row:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: 2px;
+}
+
+.type {
+    flex: 1 1 auto;
+}
+
+.count {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+}
+
+/* The type colours, from tokens.css, on the slices and the legend's swatches; the words wear text tokens, never the series
+   colour (ChartSpec.dc.html) */
+.type-secret circle,
+.type-secret .swatch {
+    stroke: var(--dash-type-secret);
+    background: var(--dash-type-secret);
+}
+
+.type-package circle,
+.type-package .swatch {
+    stroke: var(--dash-type-package);
+    background: var(--dash-type-package);
+}
+
+.type-code-pattern circle,
+.type-code-pattern .swatch {
+    stroke: var(--dash-type-code-pattern);
+    background: var(--dash-type-code-pattern);
+}
+
+/* Hovering a slice, or hovering or focusing its legend row, highlights both: the slice grows 4 px and the row takes Fluent's
+   subtle hover fill (decision 21). :has() lets the card see either, with no handler on the server. */
+.chart-card:has(.type-secret:hover, a.legend-row.type-secret:focus-visible) .slice.type-secret circle,
+.chart-card:has(.type-package:hover, a.legend-row.type-package:focus-visible) .slice.type-package circle,
+.chart-card:has(.type-code-pattern:hover, a.legend-row.type-code-pattern:focus-visible) .slice.type-code-pattern circle {
+    stroke-width: 22px;
+}
+
+.chart-card:has(.type-secret:hover, a.legend-row.type-secret:focus-visible) a.legend-row.type-secret,
+.chart-card:has(.type-package:hover, a.legend-row.type-package:focus-visible) a.legend-row.type-package,
+.chart-card:has(.type-code-pattern:hover, a.legend-row.type-code-pattern:focus-visible) a.legend-row.type-code-pattern {
+    background: var(--colorSubtleBackgroundHover);
+}

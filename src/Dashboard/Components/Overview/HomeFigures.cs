@@ -24,12 +24,36 @@ namespace Dashboard.Components.Overview
     // One segment: its severity and count, its width as a percentage of the row, its name for screen readers and its link
     public sealed record BarSegment(Severity Severity, int Count, double Percent, string Label, string Href);
 
+    // The donut: the total open, which is the Open findings card's number, and a slice per type (Issue 6 design, decisions
+    // 17 to 23)
+    public sealed record Donut(int Total, IReadOnlyList<DonutSlice> Slices);
+
+    // One type's slice and legend row: its count and whole-number share, its arc's length and its distance from 12 o'clock
+    // round the ring, in SVG units, and its link. A type at 0 has no arc but keeps its legend row.
+    public sealed record DonutSlice(ScannerType Type, string Label, int Count, int Percent, double Length, double Offset, string Href);
+
     // Everything Home draws, worked out from one read and "now" without rendering anything, so the rules, which are mostly
     // arithmetic and wording, are tested as data; the components only draw what this gives them (Issue 6 design, decision 33)
     public static class HomeFigures
     {
         // A repository whose newest run started this many days ago or more is stale (decision 24)
         public const int StaleDays = 7;
+
+        // The donut's ring: a circle of radius 70 with an 18 px stroke, 2 px between slices, and no slice shorter than 4 px
+        // (decision 18)
+        public const double DonutRadius = 70;
+        public const double DonutStroke = 18;
+        public const double DonutGap = 2;
+        public const double DonutMinLength = 4;
+        public static readonly double DonutCircumference = 2 * Math.PI * DonutRadius;
+
+        // The donut's slices in ChartSpec.dc.html's order, with the legend's words (decisions 18 and 20)
+        private static readonly IReadOnlyList<(ScannerType Type, string Label)> Types = new[]
+        {
+            (ScannerType.Secret, "Secrets"),
+            (ScannerType.Package, "Packages"),
+            (ScannerType.CodePattern, "Code patterns")
+        };
 
         // The bar chart's and the legend's order, worst first (decisions 11 and 14)
         private static readonly IReadOnlyList<Severity> Severities = new[] { Severity.Critical, Severity.High, Severity.Medium, Severity.Low };
@@ -130,6 +154,56 @@ namespace Dashboard.Components.Overview
                 .ToList();
 
             return new BarRow(repository.Id, repository.AzureDevOpsId, repository.Name, projectLine, OpenOf(repository), segments, HomeLinks.Findings(repository.Id));
+        }
+
+        // The donut (decisions 18 to 23). Each slice is its share of the ring less a gap, so the slices and gaps go once round
+        // it. One slice alone is the whole ring, with no gap. A slice that is not zero is at least 4 px long, so a small
+        // share can still be seen and hovered, and the difference comes off the largest. Nothing open means no slice, and no
+        // share to divide by (Issue 6 plan, Review Focus 1).
+        public static Donut Donut(HomeOverview overview)
+        {
+            int[] counts = { overview.OpenSecrets, overview.OpenPackages, overview.OpenCodePatterns };
+            int total = counts.Sum();
+            int drawn = counts.Count(count => count > 0);
+            double[] lengths = new double[counts.Length];
+
+            if (drawn == 1)
+            {
+                lengths[Array.FindIndex(counts, count => count > 0)] = DonutCircumference;
+            }
+            else if (drawn > 1)
+            {
+                double added = 0;
+                for (int index = 0; index < counts.Length; index++)
+                {
+                    if (counts[index] > 0)
+                    {
+                        lengths[index] = (DonutCircumference * counts[index] / total) - DonutGap;
+                        if (lengths[index] < DonutMinLength)
+                        {
+                            added += DonutMinLength - lengths[index];
+                            lengths[index] = DonutMinLength;
+                        }
+                    }
+                }
+
+                // The first largest, so a tie always takes it from the same slice
+                lengths[Array.IndexOf(counts, counts.Max())] -= added;
+            }
+
+            List<DonutSlice> slices = new List<DonutSlice>();
+            double offset = 0;
+            for (int index = 0; index < counts.Length; index++)
+            {
+                int percent = total == 0 ? 0 : (int)Math.Round(100.0 * counts[index] / total, MidpointRounding.AwayFromZero);
+                slices.Add(new DonutSlice(Types[index].Type, Types[index].Label, counts[index], percent, lengths[index], offset, HomeLinks.Findings(type: Types[index].Type)));
+                if (counts[index] > 0)
+                {
+                    offset += lengths[index] + (drawn > 1 ? DonutGap : 0);
+                }
+            }
+
+            return new Donut(total, slices);
         }
 
         // "5 open findings", or "1 open finding"
