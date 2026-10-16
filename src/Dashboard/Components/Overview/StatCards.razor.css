@@ -21,9 +21,16 @@
     text-decoration: none;
 }
 
-/* Fluent's hover fill on a card that is a link. The focus ring is Fluent's own (DASH-ADR-002, 2026-10-13 amendment). */
+/* Fluent's hover fill on a card that is a link */
 a.stat-card:hover {
     background: var(--colorNeutralBackground1Hover);
+}
+
+/* Keyboard focus: Fluent's focus ring, as on Home's other links. A plain <a> gets none from Fluent, which styles
+   :focus-visible only on its own components (DASH-ADR-002, 2026-10-13 amendment; Issue 6 final review). */
+a.stat-card:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: 2px;
 }
 
 /* The loading card's bars sit 10 px apart, as HomeLoading.dc.html draws them */
