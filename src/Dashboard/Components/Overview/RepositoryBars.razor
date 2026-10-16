@@ -1,0 +1,106 @@
+@using System.Globalization
+@using Dashboard.Data
+
+@* Open findings per repository, drawn in HTML with no chart library (DASH-ADR-003; Issue 6 design, decisions 11 to 16): a row
+   per repository, its label a link to its findings and each segment a link to its findings of that severity. Every link is
+   a plain <a> with no click handler, so it prerenders, Tab reaches it, and Enter follows it once (Issue 6 plan, Review Focus
+   5). Null while the first read runs: the heading stays, with the spinner (decision 30). *@
+<section class="chart-card @(Chart is null ? "is-loading" : null)" aria-label="Open findings per repository">
+    <div class="chart-header">
+        <div class="titles">
+            <h2>Open findings per repository</h2>
+            <p class="caption">Sorted by Critical. Click a segment to open it in Findings.</p>
+        </div>
+        @if (Chart is not null)
+        {
+            @* The severity badges with their totals, in a fixed order and always shown, even at 0 (decision 11) *@
+            <div class="legend">
+                @foreach (SeverityTotal total in Chart.Legend)
+                {
+                    <SeverityBadge Severity="@total.Severity" Count="@total.Count" />
+                }
+            </div>
+        }
+    </div>
+
+    @if (Chart is null)
+    {
+        <div class="loading">
+            <FluentSpinner />
+            <span>Reading the scan database</span>
+        </div>
+    }
+    else
+    {
+        <div class="rows">
+            @foreach (BarRow row in Chart.Rows)
+            {
+                <div class="bar-row">
+                    @* Name and project line, the name a link to the repository's findings, with the Azure DevOps ID in a
+                       tooltip as on the other pages (decision 13) *@
+                    <div class="label">
+                        <a class="name" id="@NameId(row)" href="@row.Href">@row.Name</a>
+                        <span class="project">@row.ProjectLine</span>
+                        <FluentTooltip Anchor="@NameId(row)" UseTooltipService="false">Azure DevOps ID @row.AzureDevOpsId</FluentTooltip>
+                    </div>
+                    @if (row.Segments.Count == 0)
+                    {
+                        @* A repository with nothing open keeps its place (decision 14) *@
+                        <span class="bar empty">No open findings</span>
+                        <span class="total muted">0</span>
+                    }
+                    else
+                    {
+                        <div class="bar">
+                            @foreach (BarSegment segment in row.Segments)
+                            {
+                                @* As wide as its share of the largest total, and never under 6 px, from the stylesheet (decision 14) *@
+                                <a class="segment @SeverityClass(segment.Severity)" id="@SegmentId(row, segment)" href="@segment.Href"
+                                   aria-label="@segment.Label" style="@Width(segment)"></a>
+                                @* One tooltip per segment, made per segment as the content is the segment's own (decision 16) *@
+                                <FluentTooltip Anchor="@SegmentId(row, segment)" UseTooltipService="false">
+                                    @* One column of three lines: Fluent's tooltip lays its content out in a row *@
+                                    <span class="tooltip-body">
+                                        <span class="tooltip-title">@row.Name · @row.ProjectLine</span>
+                                        <span class="tooltip-count"><span class="swatch @SeverityClass(segment.Severity)"></span>@segment.Severity · @HomeFigures.OpenFindingsText(segment.Count)</span>
+                                        <span class="tooltip-hint">Click to open in Findings</span>
+                                    </span>
+                                </FluentTooltip>
+                            }
+                        </div>
+                        <span class="total">@row.Total</span>
+                    }
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public BarChart? Chart { get; set; }
+
+    private static string NameId(BarRow row)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"bar-{row.RepositoryId}-name");
+    }
+
+    // A tooltip's anchor: unique per repository and severity
+    private static string SegmentId(BarRow row, BarSegment segment)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"bar-{row.RepositoryId}-{segment.Severity.ToString().ToLowerInvariant()}");
+    }
+
+    // The colour classes in RepositoryBars.razor.css, from tokens.css: severity-critical, severity-high and so on
+    private static string SeverityClass(Severity severity)
+    {
+        return "severity-" + severity.ToString().ToLowerInvariant();
+    }
+
+    // Its share as the flex basis, in the invariant culture so a comma never becomes the decimal point; it may shrink to fit
+    // the 2 px gaps on the largest bar
+    private static string Width(BarSegment segment)
+    {
+        return "flex: 0 1 " + segment.Percent.ToString("0.####", CultureInfo.InvariantCulture) + "%";
+    }
+}

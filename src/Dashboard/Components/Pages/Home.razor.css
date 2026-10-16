@@ -6,6 +6,15 @@
     gap: var(--spacingVerticalXL);
 }
 
+/* The chart cards side by side, 16 px apart, each card setting its own share; they wrap onto two rows only below about
+   900 px, so at 1440 px and 1024 px they sit side by side (decision 28) */
+.charts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--spacingHorizontalL);
+}
+
 /* The read-failed bar sits above whatever is shown */
 .bars ::deep fluent-message-bar {
     margin-bottom: var(--spacingVerticalL);

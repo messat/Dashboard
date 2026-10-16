@@ -129,6 +129,89 @@ namespace Dashboard.Tests.Components
             Assert.That(Card(overview, "Last scan").Value, Is.EqualTo("just now"));
         }
 
+        // Most Critical first, then High, Medium and Low, then Repositories' order: name, project, Azure DevOps ID (decision 12)
+        [Test]
+        public void Bars_OrderByCriticalThenHighMediumLow_ThenName()
+        {
+            RepositorySummary otherProject = new RepositorySummary(7, Guid.Parse("00000000-0000-0000-0000-000000000007"), "Alpha", "victim-repo", "main", null, 2, 8, 3, 1);
+            HomeOverview overview = SampleHome.Of(28, 19, 10,
+                SampleHome.Local().Repositories.Append(otherProject).ToArray());
+
+            BarChart chart = HomeFigures.Bars(overview);
+
+            // victim-repo in Alpha before Kudos Wall, then the two Kudos Wall twins by Azure DevOps ID, 36c582af before a94e21f6
+            Assert.That(chart.Rows.Select(row => row.RepositoryId), Is.EqualTo(new[] { 7, 6, 1, 4, 5, 3, 2 }));
+        }
+
+        // A segment is its count over the largest repository's total, so the largest bar fills the row (decision 14)
+        [Test]
+        public void Bars_PercentIsOfTheLargestTotal()
+        {
+            HomeOverview overview = SampleHome.Of(0, 0, 12, SampleHome.Repository(4, null, 2, 5, 3, 1), SampleHome.Repository(5, null, critical: 1));
+
+            BarChart chart = HomeFigures.Bars(overview);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(chart.Rows[0].Segments.Select(segment => segment.Percent), Is.EqualTo(new[] { 18.18, 45.45, 27.27, 9.09 }).Within(0.01));
+                Assert.That(chart.Rows[0].Total, Is.EqualTo(11));
+                Assert.That(chart.Rows[1].Segments.Single().Percent, Is.EqualTo(9.09).Within(0.01));
+            }
+        }
+
+        [Test]
+        public void Bars_LeaveOutZeroSegments()
+        {
+            BarChart chart = HomeFigures.Bars(SampleHome.Of(0, 0, 3, SampleHome.Repository(4, null, critical: 1, low: 2)));
+
+            Assert.That(chart.Rows.Single().Segments.Select(segment => segment.Severity), Is.EqualTo(new[] { Severity.Critical, Severity.Low }));
+        }
+
+        // The largest total is 0, so a width of count over largest would be NaN (Issue 6 plan, Review Focus 1)
+        [Test]
+        public void Bars_WhenNothingIsOpenAnywhere_DrawsNoSegments()
+        {
+            BarChart chart = HomeFigures.Bars(SampleHome.Of(0, 0, 0, SampleHome.Repository(4, null), SampleHome.Repository(5, null)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(chart.Rows, Has.Count.EqualTo(2));
+                Assert.That(chart.Rows.SelectMany(row => row.Segments), Is.Empty);
+                Assert.That(chart.Rows.Select(row => row.Total), Is.EqualTo(new[] { 0, 0 }));
+            }
+        }
+
+        [Test]
+        public void Bars_LegendKeepsZeroTotals()
+        {
+            BarChart local = HomeFigures.Bars(SampleHome.Local());
+            BarChart highOnly = HomeFigures.Bars(SampleHome.Of(0, 0, 3, SampleHome.Repository(4, null, high: 3)));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(local.Legend, Is.EqualTo(new[] { new SeverityTotal(Severity.Critical, 5), new SeverityTotal(Severity.High, 21), new SeverityTotal(Severity.Medium, 24), new SeverityTotal(Severity.Low, 7) }));
+                Assert.That(highOnly.Legend, Is.EqualTo(new[] { new SeverityTotal(Severity.Critical, 0), new SeverityTotal(Severity.High, 3), new SeverityTotal(Severity.Medium, 0), new SeverityTotal(Severity.Low, 0) }));
+            }
+        }
+
+        // Each segment named for screen readers with the repository's project line, a twin's ID included, and its own link
+        [Test]
+        public void Bars_SegmentLabels()
+        {
+            BarChart chart = HomeFigures.Bars(SampleHome.Local());
+
+            BarRow victimRepo = chart.Rows.Single(row => row.RepositoryId == 1);
+            BarRow problemApp = chart.Rows.Single(row => row.RepositoryId == 4);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(victimRepo.ProjectLine, Is.EqualTo("Kudos Wall · a94e21f6"));
+                Assert.That(victimRepo.Href, Is.EqualTo("/findings?repo=1"));
+                Assert.That(victimRepo.Segments[1].Label, Is.EqualTo("victim-repo, Kudos Wall · a94e21f6, High: 8 open findings"));
+                Assert.That(victimRepo.Segments[1].Href, Is.EqualTo("/findings?repo=1&severity=High"));
+                Assert.That(problemApp.Segments[0].Label, Is.EqualTo("ProblemApp, Kudos Wall, Critical: 1 open finding"));
+            }
+        }
+
         private static StatCard Card(HomeOverview overview, string label)
         {
             return HomeFigures.Cards(overview, Now).Single(card => card.Label == label);

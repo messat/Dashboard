@@ -41,6 +41,10 @@ else if (_overview is not null || !_live.Failed)
     DateTimeOffset now = Clock.GetUtcNow();
     <div class="overview" aria-busy="@(_overview is null ? "true" : null)">
         <StatCards Cards="@(_overview is null ? null : HomeFigures.Cards(_overview, now))" />
+        @* The two chart cards share one row, the bar chart two parts to the donut's one (decision 28) *@
+        <div class="charts">
+            <RepositoryBars Chart="@(_overview is null ? null : HomeFigures.Bars(_overview))" />
+        </div>
     </div>
 }
 

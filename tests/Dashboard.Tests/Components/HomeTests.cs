@@ -264,6 +264,29 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // The bar chart is drawn from the read, with its spinner while the read runs (Issue 6 design, decisions 11 to 16 and 30)
+        [Test]
+        public void Render_ShowsTheBarChart()
+        {
+            TaskCompletionSource<HomeOverview> read = new TaskCompletionSource<HomeOverview>();
+            using (BunitContext context = PageContext(new FakeHomeQueries(() => read.Task), out _, out _, out _))
+            {
+                IRenderedComponent<Home> home = context.Render<Home>();
+                string loading = TextOf(home.Find("section[aria-label='Open findings per repository']"));
+
+                read.SetResult(SampleHome.Local());
+
+                home.WaitForAssertion(() =>
+                {
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(loading, Does.Contain("Reading the scan database"));
+                        Assert.That(home.FindAll(".charts section[aria-label='Open findings per repository'] .bar-row"), Has.Count.EqualTo(6));
+                    }
+                });
+            }
+        }
+
         // Fluent's context with the page's services: the queries, a clock at SampleHome.Now that only the test moves, a logger
         // the test can read, and the persisted component state a test can play prerendering with
         private static BunitContext PageContext(FakeHomeQueries queries, out FakeTimeProvider clock, out FakeLogger<Home> logger, out BunitPersistentComponentState state)
