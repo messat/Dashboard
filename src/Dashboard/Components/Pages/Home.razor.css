@@ -1,5 +1,38 @@
-/* The placeholder's text, muted, until Issue 6 replaces the card (Issue 2 design, decision 16) */
-.placeholder {
+/* Main.dc.html's layout (Issue 6 design, decisions 28 to 32), from Fluent's tokens only: the cards, the charts and Needs
+   attention, 20 px apart */
+.overview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXL);
+}
+
+/* The read-failed bar sits above whatever is shown */
+.bars ::deep fluent-message-bar {
+    margin-bottom: var(--spacingVerticalL);
+}
+
+/* HomeEmpty.dc.html: the icon, a heading and a line saying what happens next, centred in a card */
+.panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacingVerticalM);
+    padding: var(--spacingVerticalXXXL) var(--spacingHorizontalXXL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    text-align: center;
+}
+
+.panel h2 {
     margin: 0;
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.panel p {
+    margin: 0;
+    max-width: 440px;
     color: var(--colorNeutralForeground3);
 }

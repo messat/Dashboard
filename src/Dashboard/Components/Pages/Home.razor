@@ -1,9 +1,118 @@
 @page "/"
+@attribute [StreamRendering]
+@implements IDisposable
+@using System
+@using Dashboard.Data
+@using Microsoft.Extensions.Logging
+@inject IHomeQueries Queries
+@inject TimeProvider Clock
+@inject ILogger<Home> Logger
+@inject PersistentComponentState ApplicationState
 
-@* The home page until Issue 6 gives it stat cards and charts: the brief's first job for Home, and a card saying what will
-   show there. Its repository count moved to the footer (Issue 2 design, decisions 14 and 16). *@
+@* Main.dc.html: how healthy the repositories are right now, every number a link to the findings or scans behind it, from one
+   read re-read every 10 seconds (Issue 6 design, decisions 27 to 32). The subtitle is the same in every state, and Home has
+   no toolbar (decision 27). *@
 <PageHeader Title="Home" Subtitle="How healthy your repositories are right now" />
 
-<FluentCard>
-    <p class="placeholder">Open findings by severity, type and repository will show here.</p>
-</FluentCard>
+@* One bar for a read that fails, whether or not figures are shown: the last figures with a clear warning beat a blank page
+   (decision 32) *@
+@if (_live.Failed)
+{
+    <div class="bars">
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+            <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
+        </FluentMessageBar>
+    </div>
+}
+
+@if (_overview is not null && _overview.Repositories.Count == 0)
+{
+    @* HomeEmpty.dc.html: no repositories yet, so one panel in place of the cards, charts and list (decision 31) *@
+    <div class="panel">
+        <FluentIcon Value="@(new Icons.Regular.Size16.Database())" Width="40px" Color="Color.Custom" CustomColor="var(--colorNeutralForeground3)" />
+        <h2>Scan database: 0 repositories</h2>
+        <p>The scanner adds a repository the first time it scans it. The nightly job runs on its own; the charts and the Needs attention list fill in from the first run.</p>
+    </div>
+}
+else if (_overview is not null || !_live.Failed)
+{
+    @* Read, or loading while the first read runs: each part draws its own loading state when given null (decision 30). A
+       first read that fails draws none of this, so nothing is shown half-drawn (decision 32). *@
+    DateTimeOffset now = Clock.GetUtcNow();
+    <div class="overview" aria-busy="@(_overview is null ? "true" : null)">
+        <StatCards Cards="@(_overview is null ? null : HomeFigures.Cards(_overview, now))" />
+    </div>
+}
+
+@code {
+    // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
+    // render reads and persists what it found under this key, and the second takes it, so a page view starts with one
+    // read, not two (decision 29; as Repositories)
+    internal const string PersistedStateKey = "Dashboard.Home.Overview";
+
+    // While the page is open and connected it reads everything again this often (decision 29)
+    internal static readonly TimeSpan ReReadInterval = TimeSpan.FromSeconds(10);
+
+    public sealed record PersistedState(HomeOverview? Overview, bool ReadFailed);
+
+    // Null until a read succeeds; kept when a later read fails
+    private HomeOverview? _overview;
+
+    // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
+    // closes (Issue 4a design, decisions 1 to 6). Made first thing in OnInitializedAsync, which runs before the first render.
+    private LiveReader<HomeOverview> _live = null!;
+    private PersistingComponentStateSubscription _persisting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // One Error line when reading starts failing and one Information line when it reads again, not one every 10
+        // seconds. Logged by the page, so the lines keep its logger category (Issue 4a design, decision 3).
+        _live = new LiveReader<HomeOverview>(
+            Queries.ReadAsync,
+            overview =>
+            {
+                _overview = overview;
+                return Task.CompletedTask;
+            },
+            exception => Logger.LogError(exception, "Could not read the scan database for the Home page"),
+            () => Logger.LogInformation("The Home page can read the scan database again"));
+        _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
+
+        // A state from a read that had not finished says nothing, so the page reads for itself. A failure passed over from
+        // prerendering is shown, already logged, and the timer tries again.
+        if (ApplicationState.TryTakeFromJson<PersistedState>(PersistedStateKey, out PersistedState? restored)
+            && restored is not null
+            && (restored.Overview is not null || restored.ReadFailed))
+        {
+            _overview = restored.Overview;
+            _live.Restore(restored.ReadFailed);
+            return;
+        }
+
+        // Cancelled when the page closes, as each re-read is
+        await _live.ReadAsync();
+    }
+
+    // Only an interactive render gets here, never prerendering, so the timer runs only while the page is connected. It runs
+    // whether or not the first read succeeded.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _live.Start(Clock, ReReadInterval, work => InvokeAsync(work), StateHasChanged);
+        }
+    }
+
+    private Task PersistAsync()
+    {
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_overview, _live.Failed));
+        return Task.CompletedTask;
+    }
+
+    // The timer stops with the page, and a read still running is cancelled and shows nothing
+    public void Dispose()
+    {
+        _live.Dispose();
+        _persisting.Dispose();
+    }
+}

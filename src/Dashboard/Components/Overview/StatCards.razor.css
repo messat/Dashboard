@@ -1,0 +1,61 @@
+/* Main.dc.html's stat cards (Issue 6 design, decisions 7 and 8), from Fluent's tokens only. Equal columns at least 170 px
+   wide, so five fit one row at 1440 px and at 1024 px, where the mockup's 200 px would wrap. */
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+    gap: var(--spacingHorizontalL);
+}
+
+/* A card: a 1 px stroke, a 4 px radius and 16 px padding, label, value and line stacked 4 px apart. The whole card is the
+   link, so it takes the text colour, not the link colour, and no underline. */
+.stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXS);
+    min-width: 0;
+    padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    color: var(--colorNeutralForeground1);
+    text-decoration: none;
+}
+
+/* Fluent's hover fill on a card that is a link. The focus ring is Fluent's own (DASH-ADR-002, 2026-10-13 amendment). */
+a.stat-card:hover {
+    background: var(--colorNeutralBackground1Hover);
+}
+
+/* The loading card's bars sit 10 px apart, as HomeLoading.dc.html draws them */
+div.stat-card {
+    gap: var(--spacingVerticalMNudge);
+}
+
+.label,
+.line {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The run's status badge then the repository, 6 px apart */
+.line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingHorizontalSNudge);
+}
+
+/* The value and, on Critical and High, its badge, 8 px apart */
+.value-line {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+}
+
+/* 28/36 600 */
+.value {
+    font-size: var(--fontSizeHero700);
+    line-height: var(--lineHeightHero700);
+    font-weight: var(--fontWeightSemibold);
+}

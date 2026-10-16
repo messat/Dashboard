@@ -54,6 +54,8 @@ namespace Dashboard.Tests
                 Assert.That(result.Body, Does.Not.Contain("bootstrap"));
                 Assert.That(WebUtility.HtmlDecode(result.Body), Does.Contain("Scan database: 7 repositories · Scan now sends to scan-test"));
                 Assert.That(result.Body, Does.Contain("css/tokens.css"));
+                Assert.That(result.Body, Does.Contain("Open findings"));
+                Assert.That(result.Body, Does.Contain("Last scan"));
             }
         }
 
@@ -241,6 +243,33 @@ namespace Dashboard.Tests
                 Assert.That(page, Does.Contain("victim-repo"));
                 Assert.That(page, Does.Contain("DynamicsWorkbench"));
                 Assert.That(page, Does.Contain("6 repositories"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow Home read streams too: the busy loading state first, then the cards, in the same response, with no renderer
+        // error (Issue 6 design, decisions 29 and 30)
+        [Test]
+        public async Task RunAsync_WhenTheHomeReadIsSlow_StreamsTheLoadingStateThenTheCards()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeHomeQueries slow = new FakeHomeQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return new HomeOverview(SampleRepositories.Summaries(), 0, 0, 0);
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithHomeQueries(Fakes(result), slow)));
+
+            string page = WebUtility.HtmlDecode(result.Body);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(page, Does.Contain("Repositories scanned"));
+                Assert.That(page.IndexOf("aria-busy=\"true\"", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("Repositories scanned", StringComparison.Ordinal)));
                 Assert.That(page, Does.Not.Contain("renderer does not have a component"));
                 Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
             }
@@ -922,6 +951,16 @@ namespace Dashboard.Tests
         private static Action<IServiceCollection> Fakes(ProbeResult? probe, params string[] alsoGet)
         {
             return WithFakes(probe, FakeMigrationHistory.Returning(ScanDatabaseSchema.ExpectedMigration), SevenRepositories(), alsoGet);
+        }
+
+        // The given fakes, then these Home queries, registered last so they are the ones the Home page resolves
+        private static Action<IServiceCollection> WithHomeQueries(Action<IServiceCollection> fakes, IHomeQueries homeQueries)
+        {
+            return services =>
+            {
+                fakes(services);
+                services.AddSingleton<IHomeQueries>(homeQueries);
+            };
         }
 
         // The given fakes, then these list queries, registered last so they are the ones the Repositories page resolves

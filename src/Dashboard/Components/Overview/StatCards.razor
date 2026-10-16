@@ -1,0 +1,67 @@
+@using System.Collections.Generic
+@using System.Globalization
+@using System.Linq
+@using Dashboard.Data
+
+@* Main.dc.html's five stat cards (Issue 6 design, decisions 7 and 8): each card one link to what it counts, a plain <a> with
+   no click handler of its own, so Enter follows it once, a middle click opens a new tab, and it works before the circuit
+   connects (Issue 6 plan, Review Focus 5). Null while the first read runs: HomeLoading.dc.html's five shimmering cards
+   (decision 30). *@
+<div class="cards">
+    @if (Cards is null)
+    {
+        @for (int card = 0; card < LoadingCards; card++)
+        {
+            <div class="stat-card" aria-hidden="true">
+                <FluentSkeleton Shimmer="true" Width="45%" Height="10px" />
+                <FluentSkeleton Shimmer="true" Width="30%" Height="24px" />
+                <FluentSkeleton Shimmer="true" Width="65%" Height="10px" />
+            </div>
+        }
+    }
+    else
+    {
+        @* foreach, not for: each card's content runs later, and must see its own card, not the loop's last *@
+        @foreach ((StatCard card, int index) in Cards.Select((card, index) => (card, index)))
+        {
+            <a class="stat-card" href="@card.Href">
+                <span class="label">@card.Label</span>
+                <span class="value-line">
+                    <span class="value" id="@ValueId(index)">@card.Value</span>
+                    @if (card.Severity is Severity severity)
+                    {
+                        <SeverityBadge Severity="@severity" />
+                    }
+                </span>
+                <span class="line">
+                    @if (card.ScanStatus is ScanRunStatus status)
+                    {
+                        @* A space after the badge, so its text and the repository are read as two words, not run together *@
+                        <ScanStatusBadge Status="@status" />@(" ")
+                    }
+                    @card.Line
+                </span>
+                @if (card.ValueTooltip is string tooltip)
+                {
+                    @* Inside the card, so the grid lays out five cards and nothing else; not through Fluent's tooltip
+                       service, as the content changes with each read (Fluent's own advice) *@
+                    <FluentTooltip Anchor="@ValueId(index)" UseTooltipService="false">@tooltip</FluentTooltip>
+                }
+            </a>
+        }
+    }
+</div>
+
+@code {
+    // HomeLoading.dc.html draws five
+    private const int LoadingCards = 5;
+
+    [Parameter]
+    public IReadOnlyList<StatCard>? Cards { get; set; }
+
+    // A tooltip's anchor: unique among the cards
+    private static string ValueId(int index)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"stat-card-{index}-value");
+    }
+}
