@@ -643,6 +643,24 @@ namespace Dashboard.Tests
             }
         }
 
+        // The Home page's read is one object for every circuit, as the other pages' reads are: each call makes its own
+        // context, and the clock it reads is the one registered for the whole app (Issue 6 design, decision 3)
+        [Test]
+        public void CreateBuilder_RegistersHomeQueriesOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IHomeQueries first = app.Services.GetRequiredService<IHomeQueries>();
+                IHomeQueries second = app.Services.GetRequiredService<IHomeQueries>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<HomeQueries>());
+                    Assert.That(second, Is.SameAs(first));
+                }
+            }
+        }
+
         // The Findings page's read is one object for every circuit, since it holds nothing per call: each call makes its own
         // context, and the clock it reads is the one registered for the whole app (Issue 5 design, decision 11)
         [Test]
@@ -893,6 +911,7 @@ namespace Dashboard.Tests
                 services.AddSingleton<IMigrationHistory>(history);
                 services.AddSingleton<IRepositoryQueries>(queries);
                 services.AddSingleton<IRepositoryListQueries>(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries()));
+                services.AddSingleton<IHomeQueries>(FakeHomeQueries.Returning(new HomeOverview(SampleRepositories.Summaries(), 0, 0, 0)));
                 services.AddSingleton<IScanRunQueries>(FakeScanRunQueries.Returning(TwoRuns()));
                 services.AddSingleton<IFindingQueries>(FakeFindingQueries.Returning(TwoFindings()).WithDetail(SampleFindings.Detail(40, 4, Severity.Critical)));
                 services.AddSingleton<IFindingTriage>(new FakeFindingTriage());
