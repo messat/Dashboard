@@ -300,6 +300,26 @@ namespace Dashboard.Tests.Components
             }
         }
 
+        // Needs attention sits under the charts, across the page (decision 28)
+        [Test]
+        public void Render_ShowsNeedsAttentionUnderTheCharts()
+        {
+            using (BunitContext context = PageContext(FakeHomeQueries.Returning(SampleHome.Local()), out _, out _, out _))
+            {
+                IRenderedComponent<Home> home = context.Render<Home>();
+
+                home.WaitForAssertion(() =>
+                {
+                    IReadOnlyList<string> parts = home.Find(".overview").Children.Select(part => part.GetAttribute("aria-label") ?? part.ClassName ?? string.Empty).ToList();
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(parts, Is.EqualTo(new[] { "cards", "charts", "Needs attention" }));
+                        Assert.That(home.FindAll("section[aria-label='Needs attention'] a.line"), Has.Count.EqualTo(3));
+                    }
+                });
+            }
+        }
+
         // Fluent's context with the page's services: the queries, a clock at SampleHome.Now that only the test moves, a logger
         // the test can read, and the persisted component state a test can play prerendering with
         private static BunitContext PageContext(FakeHomeQueries queries, out FakeTimeProvider clock, out FakeLogger<Home> logger, out BunitPersistentComponentState state)

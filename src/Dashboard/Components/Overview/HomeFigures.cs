@@ -32,6 +32,18 @@ namespace Dashboard.Components.Overview
     // round the ring, in SVG units, and its link. A type at 0 has no arc but keeps its legend row.
     public sealed record DonutSlice(ScannerType Type, string Label, int Count, int Percent, double Length, double Offset, string Href);
 
+    // Why a repository is in the Needs attention list, in the order the list runs (Issue 6 design, decisions 24 and 25)
+    public enum AttentionReason
+    {
+        Failed,
+        Stale,
+        Critical
+    }
+
+    // One Needs attention line: why, which repository, the words, the UTC time behind them for a tooltip when there is one,
+    // and where the line goes (Issue 6 design, decision 25)
+    public sealed record AttentionLine(AttentionReason Reason, int RepositoryId, string Name, string ProjectLine, string Text, DateTime? TimeUtc, string Href);
+
     // Everything Home draws, worked out from one read and "now" without rendering anything, so the rules, which are mostly
     // arithmetic and wording, are tested as data; the components only draw what this gives them (Issue 6 design, decision 33)
     public static class HomeFigures
@@ -222,6 +234,43 @@ namespace Dashboard.Components.Overview
                 Severity.Medium => repository.OpenMedium,
                 _ => repository.OpenLow
             };
+        }
+
+        // The Needs attention list (decisions 24 and 25): one line per repository per reason, Failed lines first, then Stale,
+        // then Critical. Failed and Stale keep Repositories' order; Critical has the most first, then that order. A Failed
+        // line opens the repository's runs, since a failure is explained by its run; Stale opens its findings; Critical
+        // opens its Critical findings, which the line counts.
+        public static IReadOnlyList<AttentionLine> NeedsAttention(HomeOverview overview, DateTimeOffset now)
+        {
+            IReadOnlySet<int> twins = Twins(overview);
+            List<AttentionLine> lines = new List<AttentionLine>();
+
+            foreach (RepositorySummary repository in overview.Repositories.Where(IsFailed))
+            {
+                DateTime started = repository.LatestScan!.StartedUtc;
+                lines.Add(new AttentionLine(AttentionReason.Failed, repository.Id, repository.Name, ProjectLine(repository, twins),
+                    $"Last scan failed {RelativeTime.Format(started, now)}. The error is in the scanner's log.", started, HomeLinks.Scans(repository.Id)));
+            }
+
+            foreach (RepositorySummary repository in overview.Repositories.Where(repository => IsStale(repository, now)))
+            {
+                DateTime? started = repository.LatestScan?.StartedUtc;
+                // Whole days, rounded down: stale means 7 or more, so never fewer than 7, and never negative (decision 25)
+                string text = started is DateTime start
+                    ? string.Create(CultureInfo.InvariantCulture, $"Not scanned for {(int)(now.UtcDateTime - RelativeTime.AsUtc(start)).TotalDays} days")
+                    : "Never scanned";
+                lines.Add(new AttentionLine(AttentionReason.Stale, repository.Id, repository.Name, ProjectLine(repository, twins), text, started, HomeLinks.Findings(repository.Id)));
+            }
+
+            // OrderByDescending is a stable sort, so repositories with the same count keep Repositories' order
+            foreach (RepositorySummary repository in overview.Repositories.Where(repository => repository.OpenCritical > 0).OrderByDescending(repository => repository.OpenCritical))
+            {
+                string text = string.Create(CultureInfo.InvariantCulture,
+                    $"{repository.OpenCritical} Critical {(repository.OpenCritical == 1 ? "finding" : "findings")} open");
+                lines.Add(new AttentionLine(AttentionReason.Critical, repository.Id, repository.Name, ProjectLine(repository, twins), text, null, HomeLinks.Findings(repository.Id, Severity.Critical)));
+            }
+
+            return lines;
         }
 
         // Open findings of every severity in one repository

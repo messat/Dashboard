@@ -1,0 +1,108 @@
+/* Main.dc.html's Needs attention list (Issue 6 design, decisions 24 to 26), from Fluent's tokens only: across the page under
+   the charts */
+.attention-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalM);
+    padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+}
+
+.titles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXXS);
+}
+
+/* 16/22 600 */
+h2 {
+    margin: 0;
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.caption,
+.nothing {
+    margin: 0;
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+.lines {
+    display: flex;
+    flex-direction: column;
+}
+
+/* A line: 36 px, a divider above it and below the last, the badge, the repository, the words and a chevron, 12 px apart.
+   The whole line is the link, so it takes the text colour and no underline. */
+.line {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalM);
+    height: 36px;
+    min-width: 0;
+    border-top: 1px solid var(--colorNeutralStroke2);
+    color: var(--colorNeutralForeground1);
+    text-decoration: none;
+}
+
+.line:last-child {
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+}
+
+a.line:hover {
+    background: var(--colorSubtleBackgroundHover);
+}
+
+/* Keyboard focus: Fluent's focus ring (DASH-ADR-002, 2026-10-13 amendment) */
+a.line:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: 2px;
+}
+
+/* The badge column, 150 px */
+.badge {
+    flex: 0 0 150px;
+    display: inline-flex;
+}
+
+/* Stale is neutral: Fluent's grey fill with its secondary text */
+.badge ::deep fluent-badge.stale {
+    background-color: var(--colorNeutralBackground5);
+    border-color: var(--colorNeutralBackground5);
+    color: var(--colorNeutralForeground2);
+}
+
+/* The repository column, 240 px: the name in 600, the project line muted after it */
+.repository {
+    flex: 0 0 240px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.name {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.project {
+    color: var(--colorNeutralForeground3);
+}
+
+/* The words take what is left, cut with an ellipsis when they do not fit */
+.text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.line ::deep .plain-icon {
+    color: var(--colorNeutralForeground3);
+}

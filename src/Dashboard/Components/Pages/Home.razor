@@ -46,6 +46,8 @@ else if (_overview is not null || !_live.Failed)
             <RepositoryBars Chart="@(_overview is null ? null : HomeFigures.Bars(_overview))" />
             <TypeDonut Donut="@(_overview is null ? null : HomeFigures.Donut(_overview))" />
         </div>
+        @* Across the page under the charts (decision 28) *@
+        <NeedsAttention Lines="@(_overview is null ? null : HomeFigures.NeedsAttention(_overview, now))" />
     </div>
 }
 

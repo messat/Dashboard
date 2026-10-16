@@ -286,6 +286,196 @@ namespace Dashboard.Tests.Components
             Assert.That(donut.Slices.Select(slice => slice.Percent), Is.EqualTo(new[] { 33, 33, 33 }));
         }
 
+        // Failed is the newest run's status: a repository whose newest run worked after an older failure has no line
+        // (decision 24)
+        [Test]
+        public void NeedsAttention_Failed_WhenTheNewestRunFailed()
+        {
+            DateTime started = new DateTime(2026, 10, 16, 5, 0, 0);
+            HomeOverview overview = SampleHome.Of(0, 0, 0,
+                SampleHome.Repository(4, new LatestScan(10, ScanRunStatus.Failed, started)),
+                SampleHome.Repository(5, new LatestScan(11, ScanRunStatus.Completed, started)));
+
+            AttentionLine line = HomeFigures.NeedsAttention(overview, Now).Single();
+
+            Assert.That(line, Is.EqualTo(new AttentionLine(AttentionReason.Failed, 4, "ProblemApp", "Kudos Wall", "Last scan failed 7 h ago. The error is in the scanner's log.", started, "/scans?repo=4")));
+        }
+
+        // 7 days or more: at exactly 7 days it is listed, a second under it is not (decision 24)
+        [Test]
+        public void NeedsAttention_Stale_AtExactlySevenDays_NotASecondUnder()
+        {
+            DateTime sevenDays = new DateTime(2026, 10, 9, 12, 0, 0);
+            HomeOverview overview = SampleHome.Of(0, 0, 0,
+                SampleHome.Repository(4, new LatestScan(10, ScanRunStatus.Completed, sevenDays)),
+                SampleHome.Repository(5, new LatestScan(11, ScanRunStatus.Completed, sevenDays.AddSeconds(1))));
+
+            AttentionLine line = HomeFigures.NeedsAttention(overview, Now).Single();
+
+            Assert.That(line, Is.EqualTo(new AttentionLine(AttentionReason.Stale, 4, "ProblemApp", "Kudos Wall", "Not scanned for 7 days", sevenDays, "/findings?repo=4")));
+        }
+
+        [Test]
+        public void NeedsAttention_NoRun_IsStaleAndNeverScanned()
+        {
+            AttentionLine line = HomeFigures.NeedsAttention(SampleHome.Of(0, 0, 0, SampleHome.Repository(4, null)), Now).Single();
+
+            Assert.That(line, Is.EqualTo(new AttentionLine(AttentionReason.Stale, 4, "ProblemApp", "Kudos Wall", "Never scanned", null, "/findings?repo=4")));
+        }
+
+        // A local folder is only ever scanned by hand and cannot be scanned now, so it would sit in the list for good
+        // (decision 24; Issue 3 design, decision 9a)
+        [Test]
+        public void NeedsAttention_ALocalFolder_IsNeverStale()
+        {
+            RepositorySummary oldLocal = new RepositorySummary(7, Guid.Parse("00000000-0000-0000-0000-000000000007"), Repository.LocalProjectName, "Victim.App", "main",
+                new LatestScan(10, ScanRunStatus.Completed, new DateTime(2026, 9, 1, 2, 0, 0)), 0, 0, 0, 0);
+            RepositorySummary neverLocal = new RepositorySummary(8, Guid.Parse("00000000-0000-0000-0000-000000000008"), Repository.LocalProjectName, "Other.App", "main", null, 0, 0, 0, 0);
+
+            Assert.That(HomeFigures.NeedsAttention(SampleHome.Of(0, 0, 0, oldLocal, neverLocal), Now), Is.Empty);
+        }
+
+        [Test]
+        public void NeedsAttention_Critical_WithItsCountWording()
+        {
+            HomeOverview overview = SampleHome.Of(0, 0, 3,
+                SampleHome.Repository(4, new LatestScan(10, ScanRunStatus.Completed, SampleHome.OnDemand), critical: 1),
+                SampleHome.Repository(5, new LatestScan(11, ScanRunStatus.Completed, SampleHome.OnDemand), critical: 2));
+
+            IReadOnlyList<AttentionLine> lines = HomeFigures.NeedsAttention(overview, Now);
+
+            Assert.That(lines, Is.EqualTo(new[]
+            {
+                new AttentionLine(AttentionReason.Critical, 5, "DynamicsWorkbench", "Kudos Wall", "2 Critical findings open", null, "/findings?repo=5&severity=Critical"),
+                new AttentionLine(AttentionReason.Critical, 4, "ProblemApp", "Kudos Wall", "1 Critical finding open", null, "/findings?repo=4&severity=Critical")
+            }));
+        }
+
+        // One line per reason, each with its own badge and link (decision 24)
+        [Test]
+        public void NeedsAttention_ARepositoryWithEveryReason_HasThreeLines()
+        {
+            HomeOverview overview = SampleHome.Of(0, 0, 2, SampleHome.Repository(4, new LatestScan(10, ScanRunStatus.Failed, new DateTime(2026, 10, 1, 2, 0, 0)), critical: 2));
+
+            IReadOnlyList<AttentionLine> lines = HomeFigures.NeedsAttention(overview, Now);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(lines.Select(line => line.Reason), Is.EqualTo(new[] { AttentionReason.Failed, AttentionReason.Stale, AttentionReason.Critical }));
+                Assert.That(lines.Select(line => line.Text), Is.EqualTo(new[] { "Last scan failed 15 d ago. The error is in the scanner's log.", "Not scanned for 15 days", "2 Critical findings open" }));
+            }
+        }
+
+        // Failed, then Stale, then Critical; Failed and Stale in Repositories' order, Critical with the most first (decision 25)
+        [Test]
+        public void NeedsAttention_Order()
+        {
+            DateTime old = new DateTime(2026, 10, 1, 2, 0, 0);
+            DateTime fresh = new DateTime(2026, 10, 16, 2, 0, 0);
+            HomeOverview overview = SampleHome.Of(0, 0, 4,
+                SampleHome.Repository(4, new LatestScan(1, ScanRunStatus.Failed, fresh), critical: 1),
+                SampleHome.Repository(5, new LatestScan(2, ScanRunStatus.Completed, old)),
+                SampleHome.Repository(3, new LatestScan(3, ScanRunStatus.Failed, fresh)),
+                SampleHome.Repository(2, null, critical: 3));
+
+            IReadOnlyList<AttentionLine> lines = HomeFigures.NeedsAttention(overview, Now);
+
+            // Repositories' order is by name: DynamicsWorkbench (5), Kudos-Wall (3), Power Platform ALM (2), ProblemApp (4)
+            Assert.That(lines.Select(line => (line.Reason, line.RepositoryId)), Is.EqualTo(new[]
+            {
+                (AttentionReason.Failed, 3), (AttentionReason.Failed, 4),
+                (AttentionReason.Stale, 5), (AttentionReason.Stale, 2),
+                (AttentionReason.Critical, 2), (AttentionReason.Critical, 4)
+            }));
+        }
+
+        [Test]
+        public void NeedsAttention_Links()
+        {
+            HomeOverview overview = SampleHome.Of(0, 0, 1,
+                SampleHome.Repository(6, new LatestScan(10, ScanRunStatus.Failed, new DateTime(2026, 10, 1, 2, 0, 0)), critical: 1),
+                SampleHome.Repository(1, null));
+
+            IReadOnlyList<AttentionLine> lines = HomeFigures.NeedsAttention(overview, Now);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(lines.Select(line => line.Href), Is.EqualTo(new[] { "/scans?repo=6", "/findings?repo=6", "/findings?repo=1", "/findings?repo=6&severity=Critical" }));
+                Assert.That(lines.Select(line => line.ProjectLine), Has.All.StartWith("Kudos Wall · "));
+            }
+        }
+
+        [TestCase(ScanRunStatus.PartiallyCompleted)]
+        [TestCase(ScanRunStatus.Running)]
+        [TestCase(ScanRunStatus.Completed)]
+        public void NeedsAttention_PartiallyCompletedAndRunning_AreNotFailed(ScanRunStatus status)
+        {
+            HomeOverview overview = SampleHome.Of(0, 0, 0, SampleHome.Repository(4, new LatestScan(10, status, new DateTime(2026, 10, 16, 5, 0, 0))));
+
+            Assert.That(HomeFigures.NeedsAttention(overview, Now), Is.Empty);
+        }
+
+        // SQL Server gives a start back with no kind, and it is UTC. Read as local time in British Summer Time it would be an
+        // hour earlier, and a run 6 days 23 h 30 min old would count as stale (Issue 6 plan, Review Focus 2).
+        [Test]
+        public void NeedsAttention_WithAStartOfUnspecifiedKind_ReadsItAsUtc()
+        {
+            DateTime exactlySeven = new DateTime(2026, 10, 9, 12, 0, 0, DateTimeKind.Unspecified);
+            DateTime underSeven = new DateTime(2026, 10, 9, 12, 30, 0, DateTimeKind.Unspecified);
+            HomeOverview overview = SampleHome.Of(0, 0, 0,
+                SampleHome.Repository(4, new LatestScan(10, ScanRunStatus.Completed, exactlySeven)),
+                SampleHome.Repository(5, new LatestScan(11, ScanRunStatus.Completed, underSeven)));
+
+            IReadOnlyList<AttentionLine> lines = HomeFigures.NeedsAttention(overview, Now);
+
+            Assert.That(lines.Select(line => (line.RepositoryId, line.Text)), Is.EqualTo(new[] { (4, "Not scanned for 7 days") }));
+        }
+
+        // A scanner whose clock runs ahead stamps a run after now: not stale, and no negative day count (Issue 6 plan,
+        // Review Focus 3)
+        [Test]
+        public void NeedsAttention_WithARunStartingAfterNow_IsNotStale()
+        {
+            HomeOverview overview = SampleHome.Of(0, 0, 0, SampleHome.Repository(4, new LatestScan(10, ScanRunStatus.Completed, new DateTime(2026, 10, 16, 12, 3, 0))));
+
+            Assert.That(HomeFigures.NeedsAttention(overview, Now), Is.Empty);
+        }
+
+        // Stale goes by the newest run's start whatever its status, so a run stuck on Running for a week is stale, not failed
+        // (decision 24; Issue 6 plan, Review Focus 4)
+        [Test]
+        public void NeedsAttention_ARunStillRunningAfterEightDays_IsStale()
+        {
+            HomeOverview overview = SampleHome.Of(0, 0, 0, SampleHome.Repository(4, new LatestScan(10, ScanRunStatus.Running, new DateTime(2026, 10, 8, 12, 0, 0))));
+
+            AttentionLine line = HomeFigures.NeedsAttention(overview, Now).Single();
+
+            Assert.That((line.Reason, line.Text), Is.EqualTo((AttentionReason.Stale, "Not scanned for 8 days")));
+        }
+
+        // The Repositories scanned card and the list count failed and stale by the same rules (decisions 8 and 24)
+        [Test]
+        public void Cards_RepositoriesScanned_CountsByTheSameRules()
+        {
+            DateTime old = new DateTime(2026, 10, 1, 2, 0, 0);
+            DateTime fresh = new DateTime(2026, 10, 16, 2, 0, 0);
+            HomeOverview overview = SampleHome.Of(0, 0, 0,
+                SampleHome.Repository(1, new LatestScan(1, ScanRunStatus.Failed, fresh)),
+                SampleHome.Repository(2, new LatestScan(2, ScanRunStatus.Failed, old)),
+                SampleHome.Repository(3, new LatestScan(3, ScanRunStatus.Completed, old)),
+                SampleHome.Repository(4, null),
+                SampleHome.Repository(5, new LatestScan(5, ScanRunStatus.Running, fresh)));
+
+            IReadOnlyList<AttentionLine> lines = HomeFigures.NeedsAttention(overview, Now);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(lines.Count(line => line.Reason == AttentionReason.Failed), Is.EqualTo(2));
+                Assert.That(lines.Count(line => line.Reason == AttentionReason.Stale), Is.EqualTo(3));
+                Assert.That(Card(overview, "Repositories scanned").Line, Is.EqualTo("2 failed their last scan · 3 stale"));
+            }
+        }
+
         private static StatCard Card(HomeOverview overview, string label)
         {
             return HomeFigures.Cards(overview, Now).Single(card => card.Label == label);

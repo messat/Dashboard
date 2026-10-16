@@ -47,12 +47,13 @@ h2 {
     color: var(--colorNeutralForeground3);
 }
 
-/* The ring and the legend side by side, 20 px apart, wrapping when narrow */
+/* The ring and the legend side by side, 16 px apart, the legend wrapping under the ring when narrow. 16 px, not the
+   mockup's 20, and 6 px in a row, not 8, so "Code patterns" fits on one line beside the ring at 1440 px. */
 .donut {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--spacingHorizontalXL);
+    gap: var(--spacingHorizontalL);
 }
 
 /* The track: an 18 px stroke on a 70 px radius, in the Fluent neutral nearest the mockup's light grey (decision 18) */
@@ -92,7 +93,7 @@ circle {
 .legend-row {
     display: flex;
     align-items: center;
-    gap: var(--spacingHorizontalS);
+    gap: var(--spacingHorizontalSNudge);
     height: 32px;
     padding: 0 var(--spacingHorizontalS);
     border-radius: var(--borderRadiusMedium);
@@ -105,8 +106,10 @@ circle {
     outline-offset: 2px;
 }
 
+/* One line, so a narrow card wraps the whole legend under the ring rather than break "Code patterns" in two */
 .type {
     flex: 1 1 auto;
+    white-space: nowrap;
 }
 
 .count {
