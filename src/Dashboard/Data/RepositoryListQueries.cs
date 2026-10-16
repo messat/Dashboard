@@ -9,20 +9,26 @@ namespace Dashboard.Data
 {
     // Reads the Repositories page's rows. As RepositoryQueries: each call makes its own short-lived context, since a
     // circuit can last for hours and a DbContext is not safe for concurrent use, and reads without tracking (Issue 1
-    // design, decisions 8 and 9; Issue 3 design, decision 23).
+    // design, decisions 8 and 9; Issue 3 design, decision 23). The clock is injected, since whether a false positive still
+    // counts as open depends on it (Issue 5 design, decisions 9 and 10).
     public sealed class RepositoryListQueries : IRepositoryListQueries
     {
         private readonly IDbContextFactory<DashboardDbContext> _contextFactory;
+        private readonly TimeProvider _clock;
 
-        public RepositoryListQueries(IDbContextFactory<DashboardDbContext> contextFactory)
+        public RepositoryListQueries(IDbContextFactory<DashboardDbContext> contextFactory, TimeProvider clock)
         {
             _contextFactory = contextFactory;
+            _clock = clock;
         }
 
         // Three small queries joined here rather than one large one: a handful of repositories, read every 10 seconds
         // (Issue 3 design, decision 2), each query plain enough for SQL Server and SQLite alike
         public async Task<IReadOnlyList<RepositorySummary>> ListAsync(CancellationToken cancellationToken)
         {
+            // One reading of the clock for the whole call (Issue 5 design, decision 9)
+            DateTime nowUtc = _clock.GetUtcNow().UtcDateTime;
+
             using (DashboardDbContext context = await _contextFactory.CreateDbContextAsync(cancellationToken))
             {
                 List<Repository> repositories = await context.Repositories.AsNoTracking().ToListAsync(cancellationToken);
@@ -34,9 +40,12 @@ namespace Dashboard.Data
                     .Select(runs => runs.OrderByDescending(run => run.StartedUtc).ThenByDescending(run => run.Id).First())
                     .ToListAsync(cancellationToken);
 
-                // Open only: Resolved and Suppressed are not counted (decision 7)
+                // Open as the Findings page lists it, so a repository's "2 Critical" matches the page its row opens: Resolved
+                // and current false positives are not counted, and an expired false positive is, because the database says
+                // Suppressed until the next scan reopens it (decision 7 as amended; Issue 5 design, decisions 9 and 10;
+                // RepoScanner ADR-019)
                 List<OpenCount> openCounts = await context.Findings.AsNoTracking()
-                    .Where(finding => finding.Status == FindingStatus.Open)
+                    .Where(FindingStates.Is(FindingState.Open, nowUtc))
                     .GroupBy(finding => new { finding.RepositoryId, finding.Severity })
                     .Select(findings => new OpenCount(findings.Key.RepositoryId, findings.Key.Severity, findings.Count()))
                     .ToListAsync(cancellationToken);

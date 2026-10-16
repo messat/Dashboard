@@ -11,10 +11,10 @@ namespace Dashboard.Tests.Components
     {
         private readonly List<string> _held = new List<string>();
 
-        // At the Scan activity page, as the nav item or a link opens it
-        public HeldNavigationManager()
+        // At the Scan activity page, as the nav item or a link opens it, or at the page whose path a test gives
+        public HeldNavigationManager(string path = "/scans")
         {
-            Initialize("http://localhost/", "http://localhost/scans");
+            Initialize("http://localhost/", "http://localhost" + path);
         }
 
         // The addresses navigated to and not yet released, oldest first, each in the absolute, escaped form the browser

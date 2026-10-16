@@ -71,22 +71,13 @@ namespace Dashboard.Data
             }
         }
 
-        // Every repository, not only those with runs, so the select matches Repositories (decisions 9 and 10)
+        // Every repository, not only those with runs, so the select matches Repositories (decisions 9 and 10). The Findings
+        // page's select reads the same list through the same code (Issue 5 design, decision 11).
         public async Task<IReadOnlyList<RepositoryOption>> ListRepositoriesAsync(CancellationToken cancellationToken)
         {
             using (DashboardDbContext context = await _contextFactory.CreateDbContextAsync(cancellationToken))
             {
-                List<RepositoryOption> options = await context.Repositories.AsNoTracking()
-                    .Select(repository => new RepositoryOption(repository.Id, repository.AzureDevOpsId, repository.ProjectName, repository.Name))
-                    .ToListAsync(cancellationToken);
-
-                // Sorted here rather than in SQL, as RepositoryListQueries sorts, so the options come in Repositories' order
-                // whatever the database's collation, and never swap places between re-reads (Issue 3 design, decision 13)
-                return options
-                    .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(option => option.ProjectName, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(option => option.AzureDevOpsId)
-                    .ToList();
+                return await RepositoryOptions.ListAsync(context, cancellationToken);
             }
         }
 

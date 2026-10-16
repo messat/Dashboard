@@ -36,8 +36,9 @@ namespace Dashboard.Components.Shared
         }
 
         // SQL Server gives datetime2 back as Unspecified, and RepoScanner writes every time in UTC, so Unspecified is UTC:
-        // read as local time, every age would be off by the UTC offset in summer (Issue 3 plan, Review Focus 1)
-        private static DateTime AsUtc(DateTime time)
+        // read as local time, every age would be off by the UTC offset in summer (Issue 3 plan, Review Focus 1). ShortDate
+        // reads the date it writes the same way.
+        internal static DateTime AsUtc(DateTime time)
         {
             return time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime();
         }

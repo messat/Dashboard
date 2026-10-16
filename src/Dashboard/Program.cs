@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Azure.Storage.Queues;
 using Dashboard.Components;
+using Dashboard.Components.Shared;
 using Dashboard.Configuration;
 using Dashboard.Data;
 using Dashboard.Logging;
@@ -27,6 +28,16 @@ namespace Dashboard
     {
         // Time, level, class name, message, as the scanner's and the enqueuer's
         private const string ConsoleOutputTemplate = "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}";
+
+        // The largest message a circuit accepts. A page view's persisted state, such as the Findings page's 50 rows, goes back
+        // to the server in the message that starts the circuit, and SignalR closes a connection whose message is over its
+        // limit, 32 KB by default: a page of findings is about 43 KB once protected and encoded, so with the default the
+        // Findings page's circuit closed as it started and nothing on the page worked. 512 KB holds a full page of ASCII
+        // findings with every column at its maximum, about 290 KB, and the app has 5 to 10 users on their own network (Issue 5
+        // design, decision 30). It does not hold every page the database can give: JSON writes each character outside ASCII,
+        // and each of <>&'"+, as a 6-byte \uXXXX escape, so such text at every maximum comes to about 1.5 MB, and the page
+        // would then stay non-interactive (the design's Known limitations).
+        internal const int MaximumCircuitMessageBytes = 512 * 1024;
 
         // The return value is the process exit code (see ExitCodes)
         public static async Task<int> Main(string[] args)
@@ -180,8 +191,20 @@ namespace Dashboard
             builder.Services.AddSingleton<IRepositoryListQueries, RepositoryListQueries>();
             // The Scan activity page's read, the same way: a singleton, a short-lived context per call (Issue 4 design, decision 9)
             builder.Services.AddSingleton<IScanRunQueries, ScanRunQueries>();
+            // The Findings page's read, the same way, and it reads the clock registered below (Issue 5 design, decision 11)
+            builder.Services.AddSingleton<IFindingQueries, FindingQueries>();
+            // The name a triage change is saved under: the Windows account the dashboard runs under, while there is no sign-in
+            // (Issue 5 design, decision 2; DASH-ADR-004)
+            builder.Services.AddSingleton<ITriageActor, LocalTriageActor>();
+            // The triage writes, the same way as the reads: a singleton, a short-lived context per call, with the clock
+            // registered below (Issue 5 design, decisions 40 and 46)
+            builder.Services.AddSingleton<IFindingTriage, FindingTriage>();
+            // The address a finding's page goes back to, kept for each circuit: a circuit is a browser tab, and each tab has
+            // its own list as the person last left it (Issue 5 design, decision 35)
+            builder.Services.AddScoped<FindingsListAddress>();
 
-            // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32)
+            // The clock behind the page's 10-second re-read, so tests move it by hand rather than wait (decision 32). Also the
+            // clock a false positive's state is judged against (Issue 5 design, decision 9).
             builder.Services.AddSingleton(TimeProvider.System);
 
             // The start-up check that the database is at the migration the model was written for (decision 10)
@@ -200,7 +223,8 @@ namespace Dashboard
 
             // Blazor Server: every page is interactive over the user's SignalR circuit (Issue 1 design, decision 4)
             builder.Services.AddRazorComponents()
-                .AddInteractiveServerComponents();
+                .AddInteractiveServerComponents()
+                .AddHubOptions(options => options.MaximumReceiveMessageSize = MaximumCircuitMessageBytes);
 
             // Fluent UI Blazor's services, such as dialogs and message bars (Issue 1 design, decision 5; DASH-ADR-002)
             builder.Services.AddFluentUIComponents();

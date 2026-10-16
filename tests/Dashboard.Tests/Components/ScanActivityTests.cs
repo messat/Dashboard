@@ -10,6 +10,7 @@ using Dashboard.Components.Pages;
 using Dashboard.Data;
 using Dashboard.Tests.Data;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
@@ -43,8 +44,7 @@ namespace Dashboard.Tests.Components
                 using (Assert.EnterMultipleScope())
                 {
                     Assert.That(page.Find("h1").TextContent, Is.EqualTo("Scan activity"));
-                    Assert.That(page.Find(".subtitle").TextContent, Is.EqualTo("Every scan run, newest first, so you can see the scanner is alive and which runs failed."));
-                    Assert.That(page.Markup, Does.Not.Contain("Click a row"));
+                    Assert.That(page.Find(".subtitle").TextContent, Is.EqualTo("Every scan run, newest first, so you can see the scanner is alive and which runs failed. Click a row to see that repository's findings."));
                     Assert.That(page.Find("fluent-dropdown").GetAttribute("aria-label"), Is.EqualTo("Repository"));
                     // Fluent names the dropdown's own button from the placeholder when there is no field label
                     Assert.That(page.Find("fluent-dropdown").GetAttribute("placeholder"), Is.EqualTo("Repository"));
@@ -321,18 +321,84 @@ namespace Dashboard.Tests.Components
             }
         }
 
-        // Issue 5 adds the row click with Findings; until then no link leads to a dead end (decision 15)
+        // Findings exists now, so the row opens its repository's findings: the name is a link there, as the subtitle says,
+        // and is the only link in a row (Issue 5 design, decision 48; Issue 4 design, decision 15)
         [Test]
-        public void Render_RowsAreNotLinks()
+        public void Render_NamesLinkToTheirFindings()
         {
-            using (BunitContext context = PageContext(FakeScanRunQueries.Returning(new ScanRunPage(Runs(14), 14, 14)), out _, out _, out _))
+            ScanRunPage runs = SampleScanRuns.PageOf(3, CompletedRun(13, 1), CompletedRun(12, 6), CompletedRun(11, 4));
+            using (BunitContext context = PageContext(FakeScanRunQueries.Returning(runs), out _, out _, out _))
             {
-                IRenderedComponent<ScanActivity> page = WhenRead(context, "/scans", 14);
+                IRenderedComponent<ScanActivity> page = WhenRead(context, "/scans", 3);
 
                 using (Assert.EnterMultipleScope())
                 {
-                    Assert.That(page.Find("table").QuerySelectorAll("a"), Is.Empty);
-                    Assert.That(page.Markup, Does.Not.Contain("Click a row"));
+                    Assert.That(page.Find(".subtitle").TextContent, Is.EqualTo("Every scan run, newest first, so you can see the scanner is alive and which runs failed. Click a row to see that repository's findings."));
+                    Assert.That(Rows(page).Select(row => (row.QuerySelector(".name")!.TextContent, row.QuerySelector(".name")!.TagName, row.QuerySelector(".name")!.GetAttribute("href"))), Is.EqualTo(new[]
+                    {
+                        ("victim-repo", "A", "/findings?repo=1"),
+                        ("victim-repo", "A", "/findings?repo=6"),
+                        ("ProblemApp", "A", "/findings?repo=4")
+                    }));
+                    Assert.That(page.Find("table").QuerySelectorAll("a"), Has.Count.EqualTo(3));
+                }
+            }
+        }
+
+        // A click anywhere on a row opens its repository's findings, filtered to it (decision 48)
+        [Test]
+        public void RowClick_OpensTheRepositorysFindings()
+        {
+            ScanRunPage runs = SampleScanRuns.PageOf(2, CompletedRun(12, 6), CompletedRun(11, 4));
+            using (BunitContext context = PageContext(FakeScanRunQueries.Returning(runs), out _, out _, out _))
+            {
+                IRenderedComponent<ScanActivity> page = WhenRead(context, "/scans", 2);
+
+                Rows(page)[1].Click();
+
+                Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo("http://localhost/findings?repo=4"));
+            }
+        }
+
+        // The name's link leaves the row's click to the browser: a click on it must not also run the row's, which would open
+        // the findings in this tab as well as in the new one a Ctrl-click opens (decision 48)
+        [Test]
+        public void Name_Click_DoesNotAlsoRunTheRowsClick()
+        {
+            using (BunitContext context = PageContext(FakeScanRunQueries.Returning(SampleScanRuns.PageOf(1, CompletedRun(11, 4))), out _, out _, out _))
+            {
+                IRenderedComponent<ScanActivity> page = WhenRead(context, "/scans", 1);
+                string before = context.Services.GetRequiredService<NavigationManager>().Uri;
+
+                page.Find("#scan-run-11-name").Click();
+
+                Assert.That(context.Services.GetRequiredService<NavigationManager>().Uri, Is.EqualTo(before));
+            }
+        }
+
+        // Enter, or the keypad's Enter, on the focused name: the browser follows the link, and Fluent's row hears the same key,
+        // which it takes as a click on the row, so plain Enter opened the findings twice, and Ctrl or Shift with Enter opened
+        // them in a new tab and moved this one too. The key stops at the link, so the row adds no navigation, and the link is
+        // left a plain link for the browser to follow, neither its click nor its key prevented (decision 48).
+        [TestCase("Enter")]
+        [TestCase("NumpadEnter")]
+        public void Name_Enter_IsTheLinksAndDoesNotRunTheRowsClick(string code)
+        {
+            using (BunitContext context = PageContext(FakeScanRunQueries.Returning(SampleScanRuns.PageOf(1, CompletedRun(11, 4))), out _, out _, out _))
+            {
+                IRenderedComponent<ScanActivity> page = WhenRead(context, "/scans", 1);
+                BunitNavigationManager navigation = context.Services.GetRequiredService<BunitNavigationManager>();
+                int navigations = navigation.History.Count;
+
+                page.Find("#scan-run-11-name").KeyDown(new KeyboardEventArgs { Key = "Enter", Code = code });
+                // The browser clicks a focused link when Enter goes down on it, and follows it itself
+                page.Find("#scan-run-11-name").Click();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(navigation.History, Has.Count.EqualTo(navigations), "The row's click added a navigation");
+                    Assert.That(page.Find("#scan-run-11-name").GetAttribute("href"), Is.EqualTo("/findings?repo=4"));
+                    Assert.That(FindingsTests.LinkDefaultsPrevented(page.Find("#scan-run-11-name")), Is.Empty);
                 }
             }
         }

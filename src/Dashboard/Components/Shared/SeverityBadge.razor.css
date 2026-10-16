@@ -1,0 +1,30 @@
+/* The severity badge (Issue 5 design, decision 16), from tokens.css only. The wrapper is SeverityBadge's own element, so the
+   scope reaches it and ::deep reaches the badge inside. Each fill passes WCAG AA with its -text colour (Issue 2 design,
+   decision 7). */
+.severity-badge {
+    display: inline-flex;
+}
+
+.severity-badge ::deep fluent-badge.severity-critical {
+    background-color: var(--dash-severity-critical);
+    border-color: var(--dash-severity-critical);
+    color: var(--dash-severity-critical-text);
+}
+
+.severity-badge ::deep fluent-badge.severity-high {
+    background-color: var(--dash-severity-high);
+    border-color: var(--dash-severity-high);
+    color: var(--dash-severity-high-text);
+}
+
+.severity-badge ::deep fluent-badge.severity-medium {
+    background-color: var(--dash-severity-medium);
+    border-color: var(--dash-severity-medium);
+    color: var(--dash-severity-medium-text);
+}
+
+.severity-badge ::deep fluent-badge.severity-low {
+    background-color: var(--dash-severity-low);
+    border-color: var(--dash-severity-low);
+    color: var(--dash-severity-low-text);
+}

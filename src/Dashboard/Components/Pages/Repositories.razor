@@ -11,14 +11,15 @@
 @inject IRepositoryListQueries Queries
 @inject IScanNow ScanNow
 @inject INotificationService Notifications
+@inject NavigationManager Navigation
 @inject TimeProvider Clock
 @inject ILogger<Repositories> Logger
 @inject PersistentComponentState ApplicationState
 
 @* Repositories.dc.html: every repository the scanner has seen, its last scan and its open findings, re-read every 10
-   seconds, with a Scan now button on each row. Rows are not links until Findings exists (Issue 3 design, decisions 1 to
-   3, 9 and 11). *@
-<PageHeader Title="Repositories" Subtitle="Every repository the scanner has seen, its last scan and what is still open.">
+   seconds, with a Scan now button on each row. A click on a row opens that repository's findings, now that Findings exists
+   (Issue 5 design, decision 48; Issue 3 design, decisions 1 to 3, 9 and 11). *@
+<PageHeader Title="Repositories" Subtitle="Every repository the scanner has seen, its last scan and what is still open. Click a row to see its findings.">
     <Filters>
         @* Filters the rows already read, as you type, by name or project (decision 12) *@
         <FluentTextInput TextInputType="TextInputType.Search" Placeholder="Search repositories" AriaLabel="Search repositories"
@@ -92,9 +93,13 @@ else if (_rows is not null || !_live.Failed)
        render, which is not streamed, so the streamed update only changes its items.
 
        Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the two-line Repository
-       cell needs about 42 px as Repositories.dc.html draws it *@
-    <div class="grid" aria-busy="@(_rows is null ? "true" : null)">
-        <FluentDataGrid TGridItem="RepositorySummary" Items="@(_rows is null ? SkeletonRows : shown.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium">
+       cell needs about 42 px as Repositories.dc.html draws it.
+
+       A click on a row opens the repository's findings, except on its name's link and its Scan now button, which stop the
+       click and Enter (Issue 5 design, decision 48). *@
+    <div class="grid @(_rows is null ? null : "clickable")" aria-busy="@(_rows is null ? "true" : null)">
+        <FluentDataGrid TGridItem="RepositorySummary" Items="@(_rows is null ? SkeletonRows : shown.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium"
+                        OnRowClick="@OpenFindings">
             <TemplateColumn Title="Repository">
                 @if (IsSkeleton(context))
                 {
@@ -103,7 +108,15 @@ else if (_rows is not null || !_live.Failed)
                 else
                 {
                     <div class="repository">
-                        <span class="name" id="@AnchorId(context, "name")">@context.Name</span>
+                        @* A real link, so it can be middle-clicked, copied and followed from the keyboard, to the same findings
+                           the row opens. It stops the click: otherwise a Ctrl-click, which the browser opens in a new tab,
+                           would also open the findings in this one. It stops Enter too, as Scan now does: Fluent's row takes
+                           Enter as a click on the row, so the findings would open twice, or Ctrl or Shift with Enter would open
+                           them in a new tab and move this one as well. Each handler is empty and is there to carry the
+                           stopPropagation, the pairing Blazor documents, and neither prevents the browser's own following of
+                           the link (Issue 5 design, decision 48). *@
+                        <a class="name" id="@AnchorId(context, "name")" href="@FindingsAddress(context)" @onclick="@(() => { })" @onclick:stopPropagation="true"
+                           @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">@context.Name</a>
                         <span class="project">@ProjectLine(context)</span>
                     </div>
                     @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@
@@ -201,15 +214,21 @@ else if (_rows is not null || !_live.Failed)
                         else
                         {
                             @* Outline, not accent: one primary action per view. Only Scan now is enabled; Sending and
-                               Running carry the 12 px ring (decision 9). *@
-                            <FluentButton Class="scan-now" Appearance="ButtonAppearance.Outline" Disabled="@(state != ScanButtonState.ScanNow)"
-                                          OnClick="@(() => RequestScanAsync(context))">
-                                @if (state == ScanButtonState.Sending || state == ScanButtonState.Running)
-                                {
-                                    <FluentSpinner Size="SpinnerSize.Tiny" />
-                                }
-                                @ButtonLabel(state)
-                            </FluentButton>
+                               Running carry the 12 px ring (decision 9). Its click and its Enter stop there: the row it is in
+                               opens the repository's findings, which a scan request must not also do (Issue 5 design, decision
+                               48). Fluent's row takes Enter as a click on the row, and the button's StopPropagation stops only
+                               the click, so the key is stopped by the span around it, whose empty handler carries the
+                               stopPropagation, the pairing Blazor documents. *@
+                            <span @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
+                                <FluentButton Class="scan-now" Appearance="ButtonAppearance.Outline" Disabled="@(state != ScanButtonState.ScanNow)"
+                                              StopPropagation="true" OnClick="@(() => RequestScanAsync(context))">
+                                    @if (state == ScanButtonState.Sending || state == ScanButtonState.Running)
+                                    {
+                                        <FluentSpinner Size="SpinnerSize.Tiny" />
+                                    }
+                                    @ButtonLabel(state)
+                                </FluentButton>
+                            </span>
                         }
                     }
                 </ChildContent>
@@ -420,6 +439,24 @@ else if (_rows is not null || !_live.Failed)
     private static bool IsSkeleton(RepositorySummary row)
     {
         return row.Id < 0;
+    }
+
+    // A click on a row opens that repository's findings (Issue 5 design, decision 48). A placeholder row of the loading grid
+    // is no repository, and a row the grid draws for something that is not one, such as its header, has no item.
+    private void OpenFindings(FluentDataGridRow<RepositorySummary> row)
+    {
+        if (row.Item is null || IsSkeleton(row.Item))
+        {
+            return;
+        }
+
+        Navigation.NavigateTo(FindingsAddress(row.Item));
+    }
+
+    // The Findings page filtered to this repository, by its Repositories.Id (Issue 5 design, decisions 27 and 48)
+    private static string FindingsAddress(RepositorySummary row)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"/findings?repo={row.Id}");
     }
 
     private static string ButtonLabel(ScanButtonState state)

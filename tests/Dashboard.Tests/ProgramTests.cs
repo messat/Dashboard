@@ -8,11 +8,15 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Dashboard.Components.Pages;
+using Dashboard.Components.Shared;
 using Dashboard.Data;
 using Dashboard.Queue;
 using Dashboard.Tests.Data;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NUnit.Framework;
 
 namespace Dashboard.Tests
@@ -400,6 +404,206 @@ namespace Dashboard.Tests
             }
         }
 
+        // The Findings page as served holds its rows, its count and no renderer error, from the fake finding queries (Issue 5
+        // design, decisions 15 and 31)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesTheFindingsRows()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/findings")));
+
+            string page = FindingsBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("SQL built from strings"));
+                Assert.That(page, Does.Contain("Azure DevOps ID a10aaa4b-2a48-403e-81dd-8724f07b3f85"));
+                Assert.That(page, Does.Contain("2 findings"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read is the path that streams: the loading grid first, then the rows, in the same response, with the grid
+        // first drawn in the first render (Issue 5 design, decision 31)
+        [Test]
+        public async Task RunAsync_WhenTheFindingsReadIsSlow_StreamsTheLoadingGridThenTheRows()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeFindingQueries slow = new FakeFindingQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return TwoFindings();
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFindingQueries(Fakes(result, "/findings"), slow)));
+
+            string page = FindingsBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(page, Does.Contain("Azure DevOps ID a10aaa4b-2a48-403e-81dd-8724f07b3f85"));
+                Assert.That(page, Does.Contain("2 findings"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("SQL built from strings", StringComparison.Ordinal)));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // The paginator is drawn in the streamed update on a database with more than 50 findings, as Scan activity's is
+        // (Issue 5 design, decisions 29 and 31)
+        [Test]
+        public async Task RunAsync_WhenTheFindingsReadIsSlowAndPages_StreamsThePaginator()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeFindingQueries slow = new FakeFindingQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return FiftyFindingsOfFiftyOne();
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFindingQueries(Fakes(result, "/findings"), slow)));
+
+            string page = FindingsBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("51 findings"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("51 findings", StringComparison.Ordinal)));
+                Assert.That(page, Does.Contain("fluent-paginator"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // The empty state, with its icon, first drawn in the streamed update too
+        [Test]
+        public async Task RunAsync_WhenTheFindingsReadIsSlowAndEmpty_StreamsTheLoadingGridThenTheEmptyText()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeFindingQueries slow = new FakeFindingQueries(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return SampleFindings.PageOf(0);
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFindingQueries(Fakes(result, "/findings"), slow)));
+
+            string page = FindingsBody(result);
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("No open findings"));
+                Assert.That(TextOf(page), Does.Contain("Nothing is open across the 6 scanned repositories."));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("No open findings", StringComparison.Ordinal)));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A finding's own page as served holds its name, its cards and no renderer error, from the fake finding queries (Issue 5
+        // design, decisions 34 to 38)
+        [Test]
+        public async Task RunAsync_WhenStarted_ServesAFindingsPage()
+        {
+            ProbeResult result = new ProbeResult();
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, Fakes(result, "/findings/40")));
+
+            string page = BodyOf(result, "/findings/40");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings/40"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Match(@"<h1[^>]*>SQL built from strings"));
+                Assert.That(page, Does.Contain("Finding 40"));
+                Assert.That(page, Does.Contain("ProblemApp"));
+                Assert.That(page, Does.Contain("Why it matters"));
+                Assert.That(page, Does.Contain("Newest first. Times are UTC in the tooltip."));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // A slow read is the path that streams: the spinner first, then the finding, in the same response, with the spinner,
+        // the badges and the links first drawn in the streamed update (Issue 5 design, decision 38)
+        [Test]
+        public async Task RunAsync_WhenTheFindingReadIsSlow_StreamsTheSpinnerThenTheFinding()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeFindingQueries slow = new FakeFindingQueries().WithDetails(async _ =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return SampleFindings.Detail(40, 4, Severity.Critical);
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFindingQueries(Fakes(result, "/findings/40"), slow)));
+
+            string page = BodyOf(result, "/findings/40");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings/40"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("Reading the scan database"));
+                Assert.That(page, Does.Contain("aria-busy=\"true\""));
+                Assert.That(page, Does.Match(@"<h1[^>]*>SQL built from strings"));
+                Assert.That(page.IndexOf("Reading the scan database", StringComparison.Ordinal),
+                    Is.LessThan(page.IndexOf("SQL built from strings", StringComparison.Ordinal)));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // An Id no finding has is served as the page that says so, first drawn in the streamed update when the read is slow
+        [Test]
+        public async Task RunAsync_WhenTheFindingIsUnknown_ServesNotFound()
+        {
+            ProbeResult result = new ProbeResult();
+            FakeFindingQueries slow = new FakeFindingQueries().WithDetails(async _ =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                return null;
+            });
+
+            await CaptureConsoleAsync(() => RunAsync(ValidArgs, WithFindingQueries(Fakes(result, "/findings/9999"), slow)));
+
+            string page = BodyOf(result, "/findings/9999");
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(result.Statuses["/findings/9999"], Is.EqualTo(HttpStatusCode.OK), result.Error);
+                Assert.That(page, Does.Contain("No finding with ID 9999"));
+                Assert.That(page, Does.Contain("Back to Findings"));
+                Assert.That(page, Does.Not.Contain("renderer does not have a component"));
+                Assert.That(page, Does.Not.Contain("<template type=\"error\">"));
+            }
+        }
+
+        // The address the finding's page goes back to is one per circuit, since each person has their own list in their own
+        // tab: the same within a circuit and not shared between two (Issue 5 design, decision 35)
+        [Test]
+        public void CreateBuilder_RegistersFindingsListAddressPerCircuit()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                using (IServiceScope first = app.Services.CreateScope())
+                using (IServiceScope second = app.Services.CreateScope())
+                {
+                    FindingsListAddress inFirst = first.ServiceProvider.GetRequiredService<FindingsListAddress>();
+
+                    using (Assert.EnterMultipleScope())
+                    {
+                        Assert.That(first.ServiceProvider.GetRequiredService<FindingsListAddress>(), Is.SameAs(inFirst));
+                        Assert.That(second.ServiceProvider.GetRequiredService<FindingsListAddress>(), Is.Not.SameAs(inFirst));
+                    }
+                }
+            }
+        }
+
         // Scan now sends through the one QueueClient, and the page's button shares one ScanNow (Issue 3 design,
         // decision 19)
         [Test]
@@ -436,6 +640,115 @@ namespace Dashboard.Tests
                     Assert.That(first, Is.InstanceOf<ScanRunQueries>());
                     Assert.That(second, Is.SameAs(first));
                 }
+            }
+        }
+
+        // The Findings page's read is one object for every circuit, since it holds nothing per call: each call makes its own
+        // context, and the clock it reads is the one registered for the whole app (Issue 5 design, decision 11)
+        [Test]
+        public void CreateBuilder_RegistersFindingQueriesOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IFindingQueries first = app.Services.GetRequiredService<IFindingQueries>();
+                IFindingQueries second = app.Services.GetRequiredService<IFindingQueries>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<FindingQueries>());
+                    Assert.That(second, Is.SameAs(first));
+                }
+            }
+        }
+
+        // The triage writes are one object for every circuit, as the reads are: each call makes its own context. The name they
+        // save is the Windows account's, read by one LocalTriageActor (Issue 5 design, decisions 2 and 40).
+        [Test]
+        public void CreateBuilder_RegistersTheTriageServicesOnce()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                IFindingTriage first = app.Services.GetRequiredService<IFindingTriage>();
+                IFindingTriage second = app.Services.GetRequiredService<IFindingTriage>();
+                ITriageActor firstActor = app.Services.GetRequiredService<ITriageActor>();
+                ITriageActor secondActor = app.Services.GetRequiredService<ITriageActor>();
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(first, Is.InstanceOf<FindingTriage>());
+                    Assert.That(second, Is.SameAs(first));
+                    Assert.That(firstActor, Is.InstanceOf<LocalTriageActor>());
+                    Assert.That(secondActor, Is.SameAs(firstActor));
+                    Assert.That(app.Services.GetServices<IFindingTriage>().Count(), Is.EqualTo(1));
+                    Assert.That(app.Services.GetServices<ITriageActor>().Count(), Is.EqualTo(1));
+                }
+            }
+        }
+
+        // A page view's persisted state travels back over the circuit's own connection when the circuit starts, and SignalR
+        // closes a connection whose message is over its limit, 32 KB unless raised. A page of 50 findings is about 30 KB as the
+        // grid reads them, once protected and encoded about 43 KB, so with the default the Findings page's circuit closed as it
+        // started and nothing on the page worked: found by hand against the local database on 2026-10-15 (Issue 5 design,
+        // decision 30)
+        [Test]
+        public void CreateBuilder_RaisesTheCircuitMessageLimit()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                // The hub of Blazor's circuits is internal to its assembly, so its options are found by name
+                Type componentHub = typeof(Microsoft.AspNetCore.Components.Server.CircuitOptions).Assembly
+                    .GetType("Microsoft.AspNetCore.Components.Server.ComponentHub", throwOnError: true)!;
+                object options = app.Services.GetRequiredService(typeof(IOptions<>).MakeGenericType(typeof(HubOptions<>).MakeGenericType(componentHub)));
+                HubOptions hubOptions = (HubOptions)options.GetType().GetProperty("Value")!.GetValue(options)!;
+
+                Assert.That(hubOptions.MaximumReceiveMessageSize, Is.EqualTo(Program.MaximumCircuitMessageBytes));
+            }
+        }
+
+        // The limit holds a full page of ASCII findings at every maximum: 50 findings with every text at its column's length, in
+        // ASCII letters, written as JSON, protected (about 100 bytes more) and encoded as base64 (a third more), which is what
+        // the circuit sends back, about 290 KB. Not every page the database can give: JSON escapes text outside ASCII, and
+        // <>&'"+, as 6 bytes a character, which at every maximum comes to about 1.5 MB (Issue 5 design, Known limitations).
+        [Test]
+        public void MaximumCircuitMessageBytes_HoldsAFullPageOfAsciiFindingsAtEveryMaximum()
+        {
+            FindingRow widest = new FindingRow(
+                int.MaxValue,
+                int.MaxValue,
+                Guid.NewGuid(),
+                new string('p', 256),
+                new string('n', 256),
+                Severity.Critical,
+                ScannerType.Package,
+                new string('r', 10),
+                new string('f', 1024),
+                int.MaxValue,
+                new string('k', 256),
+                new string('v', 64),
+                new string('a', 2048),
+                DateTime.MaxValue,
+                DateTime.MaxValue,
+                FindingState.Suppressed,
+                DateTime.MaxValue);
+            Findings.PersistedState state = new Findings.PersistedState(
+                new FindingPage(Enumerable.Repeat(widest, 50).ToArray(), 51, 51),
+                SampleScanRuns.Options(),
+                ReadFailed: false);
+
+            int json = JsonSerializer.SerializeToUtf8Bytes(state).Length;
+
+            long sent = (json + 100) * 4 / 3;
+            Assert.That(sent, Is.LessThan(Program.MaximumCircuitMessageBytes));
+        }
+
+        // The Repositories page's read takes the app's clock now, so its open count and the Findings page agree on what is
+        // open (Issue 5 design, decision 10): the container must still be able to build it
+        [Test]
+        public void CreateBuilder_ResolvesRepositoryListQueriesWithTheClock()
+        {
+            using (WebApplication app = Program.CreateBuilder(ValidArgs).Build())
+            {
+                Assert.That(app.Services.GetRequiredService<IRepositoryListQueries>(), Is.InstanceOf<RepositoryListQueries>());
             }
         }
 
@@ -581,6 +894,8 @@ namespace Dashboard.Tests
                 services.AddSingleton<IRepositoryQueries>(queries);
                 services.AddSingleton<IRepositoryListQueries>(FakeRepositoryListQueries.Returning(SampleRepositories.Summaries()));
                 services.AddSingleton<IScanRunQueries>(FakeScanRunQueries.Returning(TwoRuns()));
+                services.AddSingleton<IFindingQueries>(FakeFindingQueries.Returning(TwoFindings()).WithDetail(SampleFindings.Detail(40, 4, Severity.Critical)));
+                services.AddSingleton<IFindingTriage>(new FakeFindingTriage());
             };
         }
 
@@ -610,6 +925,16 @@ namespace Dashboard.Tests
             };
         }
 
+        // The given fakes, then these finding queries, registered last so they are the ones the Findings page resolves
+        private static Action<IServiceCollection> WithFindingQueries(Action<IServiceCollection> fakes, IFindingQueries findingQueries)
+        {
+            return services =>
+            {
+                fakes(services);
+                services.AddSingleton<IFindingQueries>(findingQueries);
+            };
+        }
+
         // The Repositories page as served, decoded, or the probe's own failure when it was not fetched
         private static string RepositoriesBody(ProbeResult result)
         {
@@ -620,6 +945,42 @@ namespace Dashboard.Tests
         private static string ScansBody(ProbeResult result)
         {
             return result.Bodies.TryGetValue("/scans", out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
+        }
+
+        // The Findings page as served, decoded, or the probe's own failure when it was not fetched
+        private static string FindingsBody(ProbeResult result)
+        {
+            return BodyOf(result, "/findings");
+        }
+
+        // The page at this path as served, decoded, or the probe's own failure when it was not fetched
+        private static string BodyOf(ProbeResult result, string path)
+        {
+            return result.Bodies.TryGetValue(path, out string? body) ? WebUtility.HtmlDecode(body) : result.Error ?? string.Empty;
+        }
+
+        // Two findings of the sample repositories: ProblemApp's Critical code pattern and DynamicsWorkbench's Low secret, the
+        // worst first
+        private static FindingPage TwoFindings()
+        {
+            FindingRow secret = SampleFindings.Row(1, 5, Severity.Low) with
+            {
+                ScannerType = ScannerType.Secret,
+                RuleId = "SEC007",
+                FilePath = "src/App/appsettings.json",
+                LineNumber = 14
+            };
+            return SampleFindings.PageOf(2, SampleFindings.Row(2, 4, Severity.Critical), secret);
+        }
+
+        // The first page of 51 findings: 50 of ProblemApp, each its own Id, with 51 matching and 51 in all, so the paginator
+        // shows
+        private static FindingPage FiftyFindingsOfFiftyOne()
+        {
+            FindingRow[] rows = Enumerable.Range(0, 50)
+                .Select(index => SampleFindings.Row(1000 - index, 4))
+                .ToArray();
+            return new FindingPage(rows, 51, 51);
         }
 
         // Two runs of the sample repositories: ProblemApp's Completed and DynamicsWorkbench's Running, the newest first

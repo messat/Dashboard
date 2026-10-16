@@ -15,9 +15,10 @@
 @inject NavigationManager Navigation
 
 @* ScanActivity.dc.html: every scan run, newest first, with its repository, when it started, its status and how long it took,
-   filtered by repository and status from the URL, 50 runs a page, re-read every 10 seconds. It only reads. Rows are not
-   links until Findings exists (Issue 4 design, decisions 1 to 3, 13 to 15; criterion 4). *@
-<PageHeader Title="Scan activity" Subtitle="Every scan run, newest first, so you can see the scanner is alive and which runs failed.">
+   filtered by repository and status from the URL, 50 runs a page, re-read every 10 seconds. It only reads. A click on a row
+   opens that repository's findings, now that Findings exists (Issue 5 design, decision 48; Issue 4 design, decisions 1 to
+   3, 13 to 15; criterion 4). *@
+<PageHeader Title="Scan activity" Subtitle="Every scan run, newest first, so you can see the scanner is alive and which runs failed. Click a row to see that repository's findings.">
     <Filters>
         @* Every repository, with or without runs, each labelled as its Repository cell is, so twins are told apart (decisions
            4 and 10). Named for screen readers only, as the mockup's label is: the dropdown's own button takes its name from
@@ -99,9 +100,13 @@ else if (_page is not null || !_live.Failed)
 
        The grid is given only the page of rows read, not the paginator's state: given that, it would page the 50 rows in
        memory (decision 13). Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the
-       two-line Repository cell needs about 42 px (decision 20). *@
-    <div class="grid" aria-busy="@(_page is null ? "true" : null)">
-        <FluentDataGrid TGridItem="ScanRunRow" Items="@(_page is null ? SkeletonRows : _page.Rows.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium">
+       two-line Repository cell needs about 42 px (decision 20).
+
+       A click on a row opens its repository's findings, except on its name's link, which stops the click and Enter (Issue 5
+       design, decision 48). *@
+    <div class="grid @(_page is null ? null : "clickable")" aria-busy="@(_page is null ? "true" : null)">
+        <FluentDataGrid TGridItem="ScanRunRow" Items="@(_page is null ? SkeletonRows : _page.Rows.AsQueryable())" ItemKey="@(row => row.Id)" RowSize="DataGridRowSize.Medium"
+                        OnRowClick="@OpenFindings">
             <TemplateColumn Title="Repository">
                 @if (IsSkeleton(context))
                 {
@@ -110,7 +115,15 @@ else if (_page is not null || !_live.Failed)
                 else
                 {
                     <div class="repository">
-                        <span class="name" id="@AnchorId(context, "name")">@context.RepositoryName</span>
+                        @* A real link, so it can be middle-clicked, copied and followed from the keyboard, to the same findings
+                           the row opens. It stops the click: otherwise a Ctrl-click, which the browser opens in a new tab,
+                           would also open the findings in this one. It stops Enter too: Fluent's row takes Enter as a click on
+                           the row, so the findings would open twice, or Ctrl or Shift with Enter would open them in a new tab
+                           and move this one as well. Each handler is empty and is there to carry the stopPropagation, the
+                           pairing Blazor documents, and neither prevents the browser's own following of the link (Issue 5
+                           design, decision 48). *@
+                        <a class="name" id="@AnchorId(context, "name")" href="@FindingsAddress(context)" @onclick="@(() => { })" @onclick:stopPropagation="true"
+                           @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">@context.RepositoryName</a>
                         <span class="project">@ProjectLine(context)</span>
                     </div>
                     @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@
@@ -443,6 +456,24 @@ else if (_page is not null || !_live.Failed)
     private static bool IsSkeleton(ScanRunRow row)
     {
         return row.Id < 0;
+    }
+
+    // A click on a row opens its repository's findings (Issue 5 design, decision 48). A placeholder row of the loading grid is
+    // no run, and a row the grid draws for something that is not one, such as its header, has no item.
+    private void OpenFindings(FluentDataGridRow<ScanRunRow> row)
+    {
+        if (row.Item is null || IsSkeleton(row.Item))
+        {
+            return;
+        }
+
+        Navigation.NavigateTo(FindingsAddress(row.Item));
+    }
+
+    // The Findings page filtered to the run's repository, by its Repositories.Id (Issue 5 design, decisions 27 and 48)
+    private static string FindingsAddress(ScanRunRow row)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"/findings?repo={row.RepositoryId}");
     }
 
     private static string OptionValue(int repositoryId)

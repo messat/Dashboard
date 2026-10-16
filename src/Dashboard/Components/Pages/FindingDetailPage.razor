@@ -1,0 +1,721 @@
+@page "/findings/{Id:int}"
+@attribute [StreamRendering]
+@implements IDisposable
+@using System
+@using System.Globalization
+@using System.Linq
+@using System.Threading
+@using Dashboard.Data
+@using Microsoft.Extensions.Logging
+@inject IFindingQueries Queries
+@inject TimeProvider Clock
+@inject ILogger<FindingDetailPage> Logger
+@inject PersistentComponentState ApplicationState
+@inject FindingsListAddress ListAddress
+@inject INotificationService Notifications
+@inject IFindingTriage Triage
+
+@* FindingDetail.dc.html, FindingDetailSuppressed.dc.html, FindingDetailLoading.dc.html and FindingDetailNotFound.dc.html: one
+   finding, where it is, what it is, the evidence for it and its history, with the way back to the list, re-read every 10 seconds,
+   and Mark false positive and Mark resolved in the header of an Open one, Reopen in that of a Suppressed or Resolved one. Built
+   as the Findings page is (Issue 5 design, decisions 34 to 47). *@
+<PageTitle>@CrumbName · Code Repo Analysis</PageTitle>
+
+<div class="finding-page">
+    @* Built from FluentLink, since v5 has no breadcrumb component. The way back is the Findings page as the person last left it
+       (decision 35). Named by the number until the finding is read, and when there is none (decision 38). *@
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+        <FluentLink Href="@ListAddress.Address">Findings</FluentLink>
+        <FluentIcon Value="@(new Icons.Regular.Size12.ChevronRight())" />
+        <span class="current" aria-current="page">@CrumbName</span>
+    </nav>
+
+    @if (_live.Failed || _changed || _saveFailed)
+    {
+        <div class="bars">
+            @* One bar for a read that fails, whether or not a finding is shown: stale details with a clear warning beat a blank
+               page (decision 38, as decision 33) *@
+            @if (_live.Failed)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                    <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
+                </FluentMessageBar>
+            }
+
+            @* The finding changed before a Mark false positive, a Mark resolved, a Reopen or an Undo was saved, so nothing was
+               saved, and the page has read it again. Only the grid's bar can be dismissed (decision 44): this one goes with the
+               next save that is saved, or with another finding. *@
+            @if (_changed)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false">
+                    <strong>This finding changed before your change was saved, so nothing was saved.</strong> It now shows its latest state.
+                </FluentMessageBar>
+            }
+
+            @* A Mark resolved, a Reopen or an Undo that could not be saved, the error in the log, and nothing read since nothing
+               changed. Goes as the Changed bar does (decisions 41, 44 and 46). Mark false positive's own failure stays in its
+               dialog, so the reason typed is not lost. *@
+            @if (_saveFailed)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                    <strong>Can't save the change right now.</strong> The error is in the log.
+                </FluentMessageBar>
+            }
+        </div>
+    }
+
+    @if (_finding is FindingDetail finding)
+    {
+        FindingName name = NameOf(finding);
+
+        @* First line: the severity, the name as the page's heading and the status, which is decision 9's state, so an expired
+           false positive says Open. Second line, muted: the type, the number and the two dates, each with its UTC time in a
+           tooltip (decision 34). *@
+        <div class="header">
+            <div class="title-block">
+                <div class="title-line">
+                    <SeverityBadge Severity="@finding.Severity" />
+                    <h1>
+                        @name.Main
+                        @if (name.Detail is string detail)
+                        {
+                            <span class="detail">@(" · ")@detail</span>
+                        }
+                    </h1>
+                    <FindingStatusBadge State="@finding.State" SuppressedUntilUtc="@finding.SuppressedUntilUtc" />
+                </div>
+                <p class="meta">
+                    @* The type's icon is decoration beside its label, which names it, as the Type chips draw it *@
+                    <span class="item"><FluentIcon Value="@FindingTypeIcon.IconFor(finding.ScannerType)" />@FindingTypeIcon.Label(finding.ScannerType)</span>
+                    <span class="separator" aria-hidden="true">·</span>
+                    <span class="item">Finding @finding.Id</span>
+                    <span class="separator" aria-hidden="true">·</span>
+                    @* A date, with the year when it is not this year, by the injected clock; then a relative time that each
+                       re-read moves on, as the grid's two columns do (decision 34) *@
+                    <span class="item" id="finding-first-seen">First seen @ShortDate.Format(finding.FirstSeenUtc, Clock.GetUtcNow().UtcDateTime)</span>
+                    <FluentTooltip Anchor="finding-first-seen" UseTooltipService="false">@RelativeTime.Tooltip(finding.FirstSeenUtc)</FluentTooltip>
+                    <span class="separator" aria-hidden="true">·</span>
+                    <span class="item" id="finding-last-seen">Last seen @RelativeTime.Format(finding.LastSeenUtc, Clock.GetUtcNow())</span>
+                    <FluentTooltip Anchor="finding-last-seen" UseTooltipService="false">@RelativeTime.Tooltip(finding.LastSeenUtc)</FluentTooltip>
+                </p>
+            </div>
+            <div class="actions">
+                @* The header's buttons, on the right, by state (decision 34): Mark false positive, the one accent action, for
+                   an Open finding, an expired false positive among them, since it can be marked again (decision 9), with Mark
+                   resolved beside it, outline; and Reopen, the accent, alone for a Suppressed or Resolved finding. All are
+                   disabled while a save of this finding runs, so a second click makes no second save, which would find the
+                   finding already changed and show the Changed bar after the person's own success (Issue 5 plan, Review
+                   Focus 4). *@
+                @if (finding.State == FindingState.Open)
+                {
+                    <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(_savingId == finding.Id)" OnClick="@(() => MarkFalsePositiveAsync(finding))">Mark false positive</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Outline" Disabled="@(_savingId == finding.Id)" OnClick="@(() => MarkResolvedAsync(finding))">Mark resolved</FluentButton>
+                }
+                else
+                {
+                    <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(_savingId == finding.Id)" OnClick="@(() => ReopenAsync(finding))">Reopen</FluentButton>
+                }
+            </div>
+        </div>
+
+        @* Why the finding is in its state, in decision 36's words, for the states that have a reason: a false positive, an
+           expired one that is still marked in the database, and a resolved finding. An info bar that says so and is not
+           dismissed, since it goes when the state changes. An Open finding has none. *@
+        @if (StateBarFor(finding) is StateBar bar)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Info" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" role="status">
+                @* A space before each part, as text, so the bar reads as one sentence after the other to a screen reader and
+                   in the text of the page: Razor leaves out the white space between its elements *@
+                <strong>@bar.Lead</strong>
+                @if (bar.Reason is string reason)
+                {
+                    @(" ")<span class="state-reason">@reason</span>
+                }
+                @if (bar.Note is string note)
+                {
+                    @(" ")<span class="state-note">@note</span>
+                }
+            </FluentMessageBar>
+        }
+
+        <div class="body">
+            <div class="main-column">
+                <section class="card" aria-label="Where">
+                    <h2>Where</h2>
+                    <dl>
+                        <dt>Repository</dt>
+                        <dd><a href="@RepositoryAddress(finding)">@finding.RepositoryName</a> <span class="muted">· @ProjectLine(finding)</span></dd>
+                        <dt>Branch</dt>
+                        <dd class="mono">@finding.DefaultBranch</dd>
+                        <dt>File</dt>
+                        @* Selected whole by one click, in place of the mockup's copy button, which would need JavaScript for the
+                           clipboard (decision 37) *@
+                        <dd><span class="path mono">@finding.FilePath</span></dd>
+                        <dt>Line</dt>
+                        <dd class="mono">@LineText(finding)</dd>
+                    </dl>
+                </section>
+
+                @* The rule's title, the scanner's message as it wrote it, which for a code pattern ends in a Microsoft Learn
+                   address that stays plain text, then the catalog's two paragraphs when it knows the rule (decisions 13
+                   and 37) *@
+                <section class="card" aria-label="What">
+                    <h2>What</h2>
+                    <div class="block">
+                        <h3>@Rule(finding).Title</h3>
+                        <p>@finding.Message</p>
+                    </div>
+                    @if (Rule(finding).WhyItMatters is string why)
+                    {
+                        <div class="block">
+                            <h3>Why it matters</h3>
+                            <p>@why</p>
+                        </div>
+                    }
+                    @if (Rule(finding).HowToFix is string how)
+                    {
+                        <div class="block">
+                            <h3>How to fix</h3>
+                            <p>@how</p>
+                        </div>
+                    }
+                </section>
+
+                @* By type (decision 37). A secret's raw value is never stored, and its hash is not on the record, so only the
+                   masked preview is shown. *@
+                <section class="card" aria-label="Evidence">
+                    <h2>Evidence</h2>
+                    @switch (finding.ScannerType)
+                    {
+                        case ScannerType.Secret:
+                            <dl>
+                                <dt>Rule</dt>
+                                <dd>@Rule(finding).Title</dd>
+                                <dt>Masked preview</dt>
+                                <dd class="mono">@(finding.MaskedPreview ?? "-")</dd>
+                                <dt>Raw value</dt>
+                                <dd class="muted">Never stored or shown.</dd>
+                            </dl>
+                            break;
+                        case ScannerType.Package:
+                            <dl>
+                                <dt>Package</dt>
+                                <dd class="mono">@(finding.PackageName ?? "-")</dd>
+                                <dt>Version found</dt>
+                                <dd class="mono">@(finding.PackageVersion ?? "-")</dd>
+                            </dl>
+                            @* Opens in a new tab and gives that page no way back to this one. A link of Fluent's cannot say
+                               so, its Rel being a list of the standard values without these, so it is a plain link. Drawn only
+                               for an absolute https address: the scanner took it from a feed, and nothing else is a link to
+                               follow from here. *@
+                            @if (AdvisoryHref(finding) is string href)
+                            {
+                                <p class="external"><a href="@href" target="_blank" rel="noopener noreferrer">@AdvisoryLinkText(finding)<FluentIcon Value="@(new Icons.Regular.Size12.Open())" /></a></p>
+                            }
+                            break;
+                        default:
+                            <dl>
+                                <dt>Rule</dt>
+                                <dd>@Rule(finding).Title</dd>
+                            </dl>
+                            <p>@CodeNote(finding)</p>
+                            break;
+                    }
+                </section>
+            </div>
+
+            @* Every event, newest first as the query gives them, each with a dot, the accent's on the newest, what happened in
+               bold, then the date and who (decision 37). A suppression adds its reason, quoted. *@
+            <section class="card history" aria-label="History">
+                <h2>History</h2>
+                <p class="caption">Newest first. Times are UTC in the tooltip.</p>
+                <ol>
+                    @for (int index = 0; index < finding.Events.Count; index++)
+                    {
+                        FindingEventRow row = finding.Events[index];
+                        string anchor = DateAnchor(row);
+                        <li>
+                            <span class="dot @(index == 0 ? "latest" : null)"></span>
+                            <span class="event">
+                                <span class="event-title">@EventTitle(row)</span>
+                                <span class="event-meta"><span id="@anchor">@ShortDate.Format(row.OccurredUtc, Clock.GetUtcNow().UtcDateTime)</span> · @Who(row)</span>
+                                @if (row.EventType == FindingEventType.Suppressed && !string.IsNullOrWhiteSpace(row.Detail))
+                                {
+                                    <span class="event-reason">"@row.Detail"</span>
+                                }
+                            </span>
+                            <FluentTooltip Anchor="@anchor" UseTooltipService="false">@RelativeTime.Tooltip(row.OccurredUtc)</FluentTooltip>
+                        </li>
+                    }
+                </ol>
+                <p class="caption">Marking it false positive or resolved adds a row here with who did it and why.</p>
+            </section>
+        </div>
+    }
+    else if (_notFound)
+    {
+        @* FindingDetailNotFound.dc.html: a heading rather than the mockup's bold line, since the page has no other, and the
+           way out (decision 38) *@
+        <section class="status-panel not-found" aria-label="Not found">
+            <FluentIcon Value="@(new Icons.Regular.Size16.Search())" Width="40px" Color="Color.Custom" CustomColor="var(--colorNeutralForeground3)" />
+            <h1>No finding with ID @Id</h1>
+            <p>The link may be wrong, or the finding is in a repository the scanner no longer tracks. <a href="@ListAddress.Address">Back to Findings</a></p>
+        </section>
+    }
+    else if (!_live.Failed)
+    {
+        @* FindingDetailLoading.dc.html: the breadcrumb above names the finding by its number, and the progress ring says the
+           database is being read, marked busy (decision 38) *@
+        <section class="status-panel loading" aria-label="Loading" aria-busy="true">
+            <FluentSpinner aria-label="Loading finding" />
+            <span>Reading the scan database</span>
+        </section>
+    }
+</div>
+
+@* The Mark false positive dialog the header's button opens, drawn whatever the page shows so it is there to open, and closed until
+   then (decision 39) *@
+<MarkFalsePositiveDialog @ref="_markDialog" />
+
+@code {
+    // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
+    // render reads and persists what it found under this key, and the second takes it, so a page view starts with one
+    // read, not two (Issue 5 design, decision 38; as the Findings page, decision 30).
+    internal const string PersistedStateKey = "Dashboard.FindingDetailPage.Finding";
+
+    // While the page is open and connected it reads the finding again this often (decision 38)
+    internal static readonly TimeSpan ReReadInterval = TimeSpan.FromSeconds(10);
+
+    // The actor the scanner records its own events under (RepoScanner's FindingEvents.Actor), which the page words as "the
+    // scanner" (decision 37)
+    private const string ScannerActor = "scanner";
+
+    // What prerendering read, for the Id it read it for: the finding, or that there is none, or that the read failed. It
+    // counts only for that Id, so a page that gets another one never shows it (Issue 5 plan, Review Focus 2).
+    public sealed record PersistedState(int Id, FindingDetail? Finding, bool NotFound, bool ReadFailed);
+
+    // The words of a state bar: what happened, in bold, then the reason when there is one, then the note on what comes next
+    // (decision 36)
+    private sealed record StateBar(string Lead, string? Reason, string? Note);
+
+    [Parameter]
+    public int Id { get; set; }
+
+    // The Id the page is showing or reading, which is not always the parameter's: Blazor keeps this component and gives it
+    // the next Id when the person goes Back or Forward between two findings, and the page takes it in OnParametersSetAsync
+    // (Issue 5 plan, Review Focus 2)
+    private int _shownId;
+
+    // Null until a read succeeds, and again from the moment the Id changes: never another finding's details under this Id
+    private FindingDetail? _finding;
+
+    // A read succeeded and no finding has this Id
+    private bool _notFound;
+
+    // The last save found the finding changed, so nothing was saved: the Changed bar (decision 41)
+    private bool _changed;
+
+    // The last Mark resolved, Reopen or Undo could not be saved: the Failed bar (decisions 41 and 46)
+    private bool _saveFailed;
+
+    // The finding whose Mark resolved or Reopen is saving, null when none is: its header buttons are disabled until the save
+    // and the read that follows it have ended, so a button is never enabled beside the state it was clicked in. The finding
+    // and not a flag, so a save still running for the finding the person has gone Back from does not disable the buttons of
+    // the next one (Issue 5 plan, Review Focus 4).
+    private int? _savingId;
+
+    // The page's Mark false positive dialog, which the header's button opens (decision 39)
+    private MarkFalsePositiveDialog _markDialog = null!;
+
+    // The toasts a save ends in, and Undo on two of them, which saves with its own token and so outlives the page (decision 47).
+    // Made first thing in OnInitializedAsync, as the reader is: it uses the services injected after the page is constructed.
+    private TriageToasts _toasts = null!;
+
+    // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
+    // closes. Its reads are numbered, so the answer for a finding no longer shown never replaces the newer one's (Issue 4a
+    // design, decisions 1 to 5). Made first thing in OnInitializedAsync, which runs before the first render: its read uses
+    // the queries injected after the page is constructed.
+    private LiveReader<FindingDetail?> _live = null!;
+    private PersistingComponentStateSubscription _persisting;
+
+    // "Finding 1042" until the finding is read, and when there is none, then its name: the breadcrumb's last item, and the
+    // tab's title before the app's, as PageHeader's is for the other pages (decisions 34 and 38)
+    private string CrumbName
+    {
+        get
+        {
+            return _finding is FindingDetail finding ? NameOf(finding).ToString() : string.Create(CultureInfo.InvariantCulture, $"Finding {Id}");
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _shownId = Id;
+        _toasts = new TriageToasts(Notifications, Triage, AfterUndoAsync);
+
+        // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
+        // (decision 38, as decision 33). Logged by the page, so the lines keep its logger category (Issue 4a design,
+        // decision 3). The failure is of the newest read, which is always of the Id shown.
+        _live = new LiveReader<FindingDetail?>(
+            ReadAsync,
+            finding => SetFinding(finding),
+            exception => Logger.LogError(exception, "Could not read finding {FindingId} from the scan database", _shownId),
+            () => Logger.LogInformation("The finding page can read the scan database again"));
+        _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
+
+        // A state from a read that had not finished says nothing, so the page reads for itself. A state of another finding
+        // says nothing either: it counts only for its own Id. A failure passed over from prerendering is shown, already
+        // logged, and the timer tries again (decision 38).
+        if (ApplicationState.TryTakeFromJson<PersistedState>(PersistedStateKey, out PersistedState? restored)
+            && restored is not null
+            && restored.Id == Id
+            && (restored.Finding is not null || restored.NotFound || restored.ReadFailed))
+        {
+            _live.Restore(restored.ReadFailed);
+            _finding = restored.Finding;
+            _notFound = restored.NotFound;
+            return;
+        }
+
+        // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query
+        await _live.ReadAsync();
+    }
+
+    // Blazor sets the parameters on the first render, which OnInitializedAsync has already read for, and again on each
+    // navigation to this page. A new Id means Back or Forward between two findings, which keeps this instance: the finding
+    // shown is of the old Id, so it goes at once, and the page reads the new one, so nothing of the first is ever drawn
+    // under the second's number. A read still running for the old Id is overtaken by this one, and its answer dropped
+    // (Issue 5 plan, Review Focus 2).
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id == _shownId)
+        {
+            return;
+        }
+
+        _shownId = Id;
+        _finding = null;
+        _notFound = false;
+        _changed = false;
+        _saveFailed = false;
+        await _live.ReadAsync();
+    }
+
+    // Only an interactive render gets here, never prerendering, so the timer runs only while the page is connected. It runs
+    // whether or not the first read succeeded (decision 38).
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Each re-read, good or failed, draws the page
+            _live.Start(Clock, ReReadInterval, work => InvokeAsync(work), StateHasChanged);
+        }
+    }
+
+    // The finding with the Id shown, or null when none has it. The Id is taken as the read starts, which the reader does
+    // at once, so the answer is always for the Id it was asked for. The reader gives it the token cancelled when the page
+    // closes.
+    private Task<FindingDetail?> ReadAsync(CancellationToken cancellationToken)
+    {
+        return Queries.GetAsync(_shownId, cancellationToken);
+    }
+
+    // Every place the finding changes goes through here, the read and, with the same two fields, the state restored from
+    // prerendering
+    private Task SetFinding(FindingDetail? finding)
+    {
+        _finding = finding;
+        _notFound = finding is null;
+        return Task.CompletedTask;
+    }
+
+    // The header's button: the dialog for this finding, named as the header names it, its repository and project line as the
+    // Where card has them (decisions 34 and 39). The dialog saves by itself; the page shows what came of it.
+    private async Task MarkFalsePositiveAsync(FindingDetail finding)
+    {
+        FindingName name = NameOf(finding);
+        TriageOutcome? outcome = await _markDialog.ShowAsync(finding.Id, $"{name} · {finding.RepositoryName} · {ProjectLine(finding)}");
+
+        // Cancelled, which saved nothing; the page closed while the dialog was open; or Back or Forward took it to another
+        // finding meanwhile: in each, there is nothing of this save to show here
+        if (outcome is null || _live.Stopping.IsCancellationRequested || finding.Id != _shownId)
+        {
+            return;
+        }
+
+        await ShowOutcomeAsync(outcome.Value, () => _toasts.MarkedFalsePositive(finding.Id, name.ToString()));
+    }
+
+    // The header's Mark resolved: saved at once, with no dialog (decisions 42 and 47). The toast is given the finding's name
+    // for the toast that says its Undo saved nothing, should the page have gone by then.
+    private Task MarkResolvedAsync(FindingDetail finding)
+    {
+        FindingName name = NameOf(finding);
+        return SaveAsync(finding, token => Triage.MarkResolvedAsync(finding.Id, token), () => _toasts.MarkedResolved(finding.Id, name.ToString()));
+    }
+
+    // The header's Reopen, from the state the page shows, Suppressed or Resolved (decisions 43 and 45)
+    private Task ReopenAsync(FindingDetail finding)
+    {
+        FindingState shown = finding.State;
+        FindingName name = NameOf(finding);
+        return SaveAsync(finding, token => Triage.ReopenAsync(finding.Id, shown, token), () => _toasts.Reopened(name.ToString()));
+    }
+
+    // A save from the header that has no dialog. It takes the page's own token, so a page closed mid-save cancels it and rolls
+    // it back, which is not a failed save (decision 46).
+    private async Task SaveAsync(FindingDetail finding, Func<CancellationToken, Task<TriageOutcome>> save, Action showToast)
+    {
+        // The buttons are disabled while it saves; a click that slips in before the render saves nothing more (Issue 5 plan,
+        // Review Focus 4)
+        if (_savingId == finding.Id)
+        {
+            return;
+        }
+
+        _savingId = finding.Id;
+        try
+        {
+            TriageOutcome outcome;
+            try
+            {
+                outcome = await save(_live.Stopping);
+            }
+            catch (OperationCanceledException) when (_live.Stopping.IsCancellationRequested)
+            {
+                // The page closed while it saved: the save was cancelled, and there is nothing to show it on
+                return;
+            }
+
+            // The page closed just as the save ended, or Back or Forward took it to another finding meanwhile
+            if (_live.Stopping.IsCancellationRequested || finding.Id != _shownId)
+            {
+                return;
+            }
+
+            await ShowOutcomeAsync(outcome, showToast);
+        }
+        finally
+        {
+            // Only its own: another finding's save may have started since, if Back or Forward took the page there
+            if (_savingId == finding.Id)
+            {
+                _savingId = null;
+            }
+        }
+    }
+
+    // What the person is told of a save, whichever action made it: Saved gives the toast and takes the bars away, since they no
+    // longer say what happened last; Changed gives the Changed bar; Failed gives the Failed bar, and reads nothing, since
+    // nothing changed. Saved and Changed read at once, not at the next 10-second re-read, so the badge, the state bar and the
+    // buttons change in place (decisions 41 and 46).
+    private async Task ShowOutcomeAsync(TriageOutcome outcome, Action showToast)
+    {
+        _changed = outcome == TriageOutcome.Changed;
+        _saveFailed = outcome == TriageOutcome.Failed;
+        if (outcome == TriageOutcome.Failed)
+        {
+            return;
+        }
+
+        if (outcome == TriageOutcome.Saved)
+        {
+            showToast();
+        }
+
+        await _live.ReadAsync();
+    }
+
+    // What Undo shows, told once its save has ended, answering whether the page showed it. The toast outlives the page, so Undo
+    // has saved whether the page is still open or not, and draws only while it is, and is still showing that finding: a closed
+    // page has no bar to show and nothing to read, and touching it would only fail, and another finding's page must not be
+    // told of this one's change (decision 47; Issue 5 plan, Review Focus 5). A page that did not show it leaves it to
+    // TriageToasts, which tells a Changed or Failed Undo in a toast of its own (decision 47). Undo is Fluent's callback, not an
+    // event of this page, so what it draws goes through the page's own dispatcher, and the page is checked again there, since
+    // it may have closed or moved on since.
+    private async Task<bool> AfterUndoAsync(int findingId, TriageOutcome outcome)
+    {
+        if (_live.Stopping.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        bool shown = false;
+        await InvokeAsync(async () =>
+        {
+            if (_live.Stopping.IsCancellationRequested || findingId != _shownId)
+            {
+                return;
+            }
+
+            // No toast of its own: the finding changes in place, and the toast that held Undo closes as it ends
+            await ShowOutcomeAsync(outcome, () => { });
+
+            // Closed, or taken to another finding by Back or Forward, while it read the finding again: the bar was never drawn,
+            // or went with the finding
+            if (_live.Stopping.IsCancellationRequested || findingId != _shownId)
+            {
+                return;
+            }
+
+            StateHasChanged();
+            shown = true;
+        });
+
+        return shown;
+    }
+
+    // The rule's title, or for a package finding the package, its version and what is wrong with it (decision 14)
+    private static FindingName NameOf(FindingDetail finding)
+    {
+        return FindingNames.For(finding.ScannerType, finding.RuleId, finding.PackageName, finding.PackageVersion, finding.AdvisoryUrl);
+    }
+
+    // The catalog's entry, or for a rule it does not know the rule's id as its title and no Why or How (decision 13)
+    private static FindingRule Rule(FindingDetail finding)
+    {
+        return FindingRules.For(finding.RuleId);
+    }
+
+    // The repository's own findings, by its Repositories.Id (decisions 27 and 37)
+    private static string RepositoryAddress(FindingDetail finding)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"/findings?repo={finding.RepositoryId}");
+    }
+
+    // The project under the repository's name, and the start of the Azure DevOps ID when another repository has the same name
+    // and project, as the grid draws it (decision 18)
+    private static string ProjectLine(FindingDetail finding)
+    {
+        return RepositoryLabel.ProjectLine(finding.ProjectName, finding.AzureDevOpsId, finding.IsTwin);
+    }
+
+    // The line as a number, or a hyphen for a finding with none (decision 37)
+    private static string LineText(FindingDetail finding)
+    {
+        return finding.LineNumber is int line ? line.ToString(CultureInfo.InvariantCulture) : "-";
+    }
+
+    // The advisory's address, only when it is an absolute https address (decision 37)
+    private static string? AdvisoryHref(FindingDetail finding)
+    {
+        return Uri.TryCreate(finding.AdvisoryUrl, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps ? uri.AbsoluteUri : null;
+    }
+
+    // "Advisory" for a vulnerable package, whose address is its advisory's, and "Package page" for a deprecated one, whose
+    // address is its package's (decision 37)
+    private static string AdvisoryLinkText(FindingDetail finding)
+    {
+        return finding.RuleId == "PKG002" ? "Package page" : "Advisory";
+    }
+
+    // Where to look, since the scanner keeps no copy of the code, at the line when there is one (decision 37)
+    private static string CodeNote(FindingDetail finding)
+    {
+        return finding.LineNumber is int line
+            ? string.Create(CultureInfo.InvariantCulture, $"The scanner keeps no copy of the code. Open the file at line {line} to see it.")
+            : "The scanner keeps no copy of the code. Open the file to see it.";
+    }
+
+    // What happened, as decision 37 words it. The scanner resolves a finding it no longer finds and reopens one it finds
+    // again; a person resolves and reopens by choice, so those read differently by who did them.
+    private static string EventTitle(FindingEventRow row)
+    {
+        bool byScanner = IsScanner(row);
+        switch (row.EventType)
+        {
+            case FindingEventType.Detected:
+                return "Found";
+            case FindingEventType.Resolved:
+                return byScanner ? "Resolved: no longer found" : "Marked resolved";
+            case FindingEventType.Reopened:
+                return byScanner ? "Reopened: found again" : "Reopened";
+            case FindingEventType.Suppressed:
+                return "Marked false positive";
+            default:
+                return "False positive expired";
+        }
+    }
+
+    // "by the scanner" for the scanner's own events, and "by alice" for a person's (decision 37)
+    private static string Who(FindingEventRow row)
+    {
+        return IsScanner(row) ? "by the scanner" : "by " + row.Actor;
+    }
+
+    private static bool IsScanner(FindingEventRow row)
+    {
+        return string.Equals(row.Actor, ScannerActor, StringComparison.Ordinal);
+    }
+
+    // A tooltip's anchor: unique per event
+    private static string DateAnchor(FindingEventRow row)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"event-{row.Id}-date");
+    }
+
+    // Why the finding is in its state, in the words of decision 36, or none for an Open one. The events come newest first, so
+    // the first of a type is the newest. A finding whose event is missing, such as one changed in the database by hand,
+    // says what its own row holds, and leaves out what it cannot say.
+    private StateBar? StateBarFor(FindingDetail finding)
+    {
+        DateTime nowUtc = Clock.GetUtcNow().UtcDateTime;
+
+        // Marked false positive: Suppressed, with no end date or one still to come
+        if (finding.State == FindingState.Suppressed)
+        {
+            FindingEventRow? marked = finding.Events.FirstOrDefault(row => row.EventType == FindingEventType.Suppressed);
+            string? by = finding.SuppressedBy ?? marked?.Actor;
+            string? reason = string.IsNullOrWhiteSpace(finding.SuppressionReason) ? null : finding.SuppressionReason;
+            string lead = "Marked false positive"
+                + (by is null ? string.Empty : " by " + by)
+                + (marked is null ? string.Empty : " on " + ShortDate.Format(marked.OccurredUtc, nowUtc))
+                + (reason is null ? "." : ":");
+            string note = finding.SuppressedUntilUtc is DateTime until
+                ? "Until " + ShortDate.Format(until, nowUtc) + ". The first scan after that reopens it if it is still there."
+                : "No end date: it stays a false positive until someone reopens it.";
+            return new StateBar(lead, reason, note);
+        }
+
+        // Marked false positive until a date that has passed: Open, and still Suppressed in the database until the next scan
+        // reopens it. After the scan it is Open in the database too, and has no bar.
+        if (finding.State == FindingState.Open && finding.Status == FindingStatus.Suppressed && finding.SuppressedUntilUtc is DateTime expired)
+        {
+            string? by = finding.SuppressedBy ?? finding.Events.FirstOrDefault(row => row.EventType == FindingEventType.Suppressed)?.Actor;
+            string lead = "Marked false positive"
+                + (by is null ? string.Empty : " by " + by)
+                + " until " + ShortDate.Format(expired, nowUtc) + ", which has passed, so it counts as open.";
+            return new StateBar(lead, null, "The next scan marks it Open.");
+        }
+
+        if (finding.State == FindingState.Resolved)
+        {
+            FindingEventRow? resolved = finding.Events.FirstOrDefault(row => row.EventType == FindingEventType.Resolved);
+            DateTime? on = resolved?.OccurredUtc ?? finding.ResolvedUtc;
+            string date = on is DateTime resolvedOn ? ShortDate.Format(resolvedOn, nowUtc) : string.Empty;
+
+            // A person resolved it: the newest Resolved event's actor is not the scanner
+            if (resolved is not null && !IsScanner(resolved))
+            {
+                return new StateBar($"Marked resolved by {resolved.Actor} on {date}.", null, "The next scan reopens it if the code is still there.");
+            }
+
+            return new StateBar(date.Length == 0 ? "Resolved: the scan no longer found it." : $"Resolved: the scan on {date} no longer found it.", null, null);
+        }
+
+        return null;
+    }
+
+    private Task PersistAsync()
+    {
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_shownId, _finding, _notFound, _live.Failed));
+        return Task.CompletedTask;
+    }
+
+    // The timer stops with the page, and a read still running is cancelled and shows nothing (decision 38)
+    public void Dispose()
+    {
+        _live.Dispose();
+        _persisting.Dispose();
+    }
+}

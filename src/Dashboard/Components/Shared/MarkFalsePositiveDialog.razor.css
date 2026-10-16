@@ -1,0 +1,62 @@
+/* MarkFalsePositive.dc.html (Issue 5 design, decision 39), from Fluent's tokens only, as the pages' styles are */
+
+/* The title 20/28 semibold, then the finding it is for, muted, under it */
+.title {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXS);
+}
+
+.title h2 {
+    margin: 0;
+    font-size: var(--fontSizeBase500);
+    line-height: var(--lineHeightBase500);
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+}
+
+.subtitle {
+    margin: 0;
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    font-weight: var(--fontWeightRegular);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The bar and the two fields one above the other, 16 px apart, as the mockup spaces them */
+.fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalL);
+}
+
+/* Fluent's fields bring a margin of their own, which the gap above replaces */
+.fields ::deep fluent-field {
+    margin: 0;
+}
+
+/* The labels semibold, as the mockup draws them, and the date's "(optional)" in the regular weight, muted. Fluent's label is a
+   flex box, which drops the space before the span, so the span keeps its distance itself. */
+.fields ::deep label {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.optional {
+    margin-inline-start: var(--spacingHorizontalXS);
+    font-weight: var(--fontWeightRegular);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The reason three lines high (decision 39): v5's text area has no rows attribute, so its box, Fluent's root part, is three
+   of its 20 px lines, its 6 px padding above and below and its border */
+.fields ::deep fluent-textarea::part(root) {
+    min-height: calc(var(--lineHeightBase300) * 3 + var(--spacingVerticalSNudge) * 2 + 2px);
+}
+
+/* Cancel then Confirm, on the right, 8 px apart */
+.footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--spacingHorizontalS);
+}

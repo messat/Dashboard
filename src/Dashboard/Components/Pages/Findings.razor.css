@@ -1,0 +1,241 @@
+/* Findings.dc.html (Issue 5 design, decisions 15 to 21 and 25 to 32), from Fluent's tokens and tokens.css only, as
+   ScanActivity.razor.css. The severity and status badges are SeverityBadge's and FindingStatusBadge's (decisions 16 and 21). */
+
+/* A line of its own under the toolbar, 12 px muted (decision 28). The page header leaves 24 px below it, and the mockup puts
+   16 px between the toolbar and the count and between the count and the grid, so the count pulls up by 8. */
+.count {
+    margin: calc(var(--spacingVerticalS) * -1) 0 var(--spacingVerticalL);
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The severity and type chips in a row each, 4 px apart, each labelled as one group; the status buttons the same, as a
+   group of their own */
+.severity-chips,
+.type-chips,
+.status-buttons {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--spacingHorizontalXS);
+}
+
+/* The status buttons joined into one control with one of them pressed, as the mockup draws it, and not four chips: no gap,
+   square inner corners and one shared edge */
+.status-buttons {
+    gap: 0;
+}
+
+.status-buttons ::deep fluent-toggle-button {
+    border-radius: 0;
+}
+
+.status-buttons ::deep fluent-toggle-button + fluent-toggle-button {
+    margin-inline-start: -1px;
+}
+
+.status-buttons ::deep fluent-toggle-button:first-child {
+    border-start-start-radius: var(--borderRadiusMedium);
+    border-end-start-radius: var(--borderRadiusMedium);
+}
+
+.status-buttons ::deep fluent-toggle-button:last-child {
+    border-start-end-radius: var(--borderRadiusMedium);
+    border-end-end-radius: var(--borderRadiusMedium);
+}
+
+/* Each severity chip's 10 px dot before its name, in its badge's colour: the same tokens SeverityBadge uses (decision 25) */
+.dot {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: var(--borderRadiusCircular);
+    margin-inline-end: var(--spacingHorizontalSNudge);
+}
+
+.dot.severity-critical {
+    background-color: var(--dash-severity-critical);
+}
+
+.dot.severity-high {
+    background-color: var(--dash-severity-high);
+}
+
+.dot.severity-medium {
+    background-color: var(--dash-severity-medium);
+}
+
+.dot.severity-low {
+    background-color: var(--dash-severity-low);
+}
+
+/* A disabled chip's dot faded with its label, as FindingsLoading.dc.html draws it */
+.severity-chips ::deep fluent-toggle-button[disabled] .dot {
+    opacity: 0.5;
+}
+
+/* Each type chip's 16 px icon before its name. The icon is Fluent's own element, which the scope does not reach. */
+.type-chips ::deep fluent-toggle-button svg {
+    flex-shrink: 0;
+    margin-inline-end: var(--spacingHorizontalSNudge);
+}
+
+/* Clear filters, 32 px high as the controls beside it, in the brand's link colour */
+.clear-filters {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 var(--spacingHorizontalS);
+    font-size: var(--fontSizeBase200);
+    color: var(--colorBrandForegroundLink);
+}
+
+/* The grid in a white box that scrolls sideways when the window is narrow, as the shell holds at 1024 px */
+.grid {
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    overflow-x: auto;
+}
+
+/* The seven fixed columns take 876 px and the Finding column the rest, at least 248 px, which keeps the longest package name,
+   version and advisory to the two lines a 44 px row holds: Fluent's cells cut off a third. Status holds the longest badge, a
+   date with its year, "Suppressed · until 30 Sep 2027", and Location, cut from the left with its tooltip, gives way for it.
+   So the table holds 1124 px before the box scrolls, about the mockup's 1100: at 1440 px it fits the box, 1127 or 1128 px
+   beside Fluent's scrollbar, and at 1024 px the box scrolls inside itself, never the page. */
+.grid ::deep table {
+    min-width: 1124px;
+}
+
+/* Cells 10 px in from each side, 2 px tighter than Findings.dc.html's 12 and well inside Fluent's 18 px: only so do the eight
+   columns fit the box at 1440 px with a few pixels to spare in each, which text drawn a pixel wider at another zoom needs, as
+   Fluent's cells cut off what does not fit. A header's title sits in two wrappers of Fluent's, 2 px and 6 px in, so its own
+   2 px makes up the 10. */
+.grid ::deep td {
+    padding-inline: var(--spacingHorizontalMNudge);
+}
+
+.grid ::deep th [col-title] {
+    padding-inline: var(--spacingHorizontalXXS);
+}
+
+/* The Actions header, named for screen readers only, as Repositories' Scan now header is (decision 15) */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* A row that can be clicked, once there are rows: the loading grid's placeholders open nothing (decision 23) */
+.grid.clickable ::deep tbody tr {
+    cursor: pointer;
+}
+
+/* The paginator under the grid, when more than one page of findings matches (decision 29) */
+.pager {
+    margin-top: var(--spacingVerticalM);
+}
+
+/* No findings and no match: the same white box, the text muted and centred (FindingsEmpty.dc.html and
+   FindingsEmptyFiltered.dc.html) */
+.panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacingVerticalM);
+    padding: var(--spacingVerticalXXXL) var(--spacingHorizontalXXL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    text-align: center;
+    color: var(--colorNeutralForeground3);
+}
+
+.panel h2 {
+    margin: 0;
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+}
+
+.panel p {
+    margin: 0;
+    max-width: 440px;
+}
+
+.panel a {
+    color: var(--colorBrandForegroundLink);
+}
+
+/* The read-failed bar sits between the toolbar and the grid, the space on the bar itself, as on Scan activity */
+.bars ::deep fluent-message-bar {
+    margin-bottom: var(--spacingVerticalL);
+}
+
+/* The finding's name as a link, after its type's icon, in the text colour: the whole row is the target, so it is not drawn
+   as a link until it is pointed at (decision 17). A block, so it takes the width of its cell and a long name wraps there
+   rather than running out of it. */
+.finding-link {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    color: var(--colorNeutralForeground1);
+    text-decoration: none;
+}
+
+/* Wrapping, which Fluent's cells do not do (they keep text on one line and cut it): a package's name, version and advisory
+   is the longest name, and its advisory is the part that tells two findings of one version apart. Two lines fit a 44 px row. */
+.finding-name {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.finding-link:hover .finding-name {
+    text-decoration: underline;
+}
+
+/* A package finding's advisory, muted after the dot (decision 14) */
+.finding-detail {
+    color: var(--colorNeutralForeground3);
+}
+
+/* Name in semibold with the project under it in 12 px muted (decision 18) */
+.repository {
+    display: flex;
+    flex-direction: column;
+}
+
+.name {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.project {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase100);
+    color: var(--colorNeutralForeground3);
+}
+
+/* The location in monospace, cut from the left so the file name stays visible: the span reads right to left, which puts the
+   ellipsis on its left, and the bdi inside keeps the text itself reading left to right (decision 19) */
+.location {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+    font-family: var(--fontFamilyMonospace);
+    font-size: var(--fontSizeBase200);
+}
+
+/* The dates in the text colour, as the mockup draws them, on one line */
+.time {
+    white-space: nowrap;
+}
