@@ -189,6 +189,8 @@ namespace Dashboard
             builder.Services.AddSingleton<IRepositoryQueries, RepositoryQueries>();
             // The Repositories page's read, a short-lived context per call like the one above (Issue 3 design, decision 23)
             builder.Services.AddSingleton<IRepositoryListQueries, RepositoryListQueries>();
+            // The Home page's one read, an object for every circuit as the other pages' reads are (Issue 6 design, decision 3)
+            builder.Services.AddSingleton<IHomeQueries, HomeQueries>();
             // The Scan activity page's read, the same way: a singleton, a short-lived context per call (Issue 4 design, decision 9)
             builder.Services.AddSingleton<IScanRunQueries, ScanRunQueries>();
             // The Findings page's read, the same way, and it reads the clock registered below (Issue 5 design, decision 11)

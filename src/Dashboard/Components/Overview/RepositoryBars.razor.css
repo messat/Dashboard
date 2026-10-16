@@ -1,0 +1,217 @@
+/* ChartSpec.dc.html's horizontal stacked bar (Issue 6 design, decisions 11 to 16), from Fluent's tokens and tokens.css only:
+   no colour in a component (Issue 2 design, decision 7) */
+
+/* The card, two parts in three of the chart row beside the donut's one, from 560 px (decision 28) */
+.chart-card {
+    flex: 2 1 560px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalM);
+    padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+    background: var(--colorNeutralBackground1);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+}
+
+/* The heading and caption on the left, the legend on the right, wrapping when narrow */
+.chart-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--spacingHorizontalM);
+}
+
+.titles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalXXS);
+}
+
+/* 16/22 600 */
+h2 {
+    margin: 0;
+    font-size: var(--fontSizeBase400);
+    line-height: var(--lineHeightBase400);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.caption {
+    margin: 0;
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacingHorizontalSNudge);
+}
+
+/* HomeLoading.dc.html: the card at least 320 px tall while the first read runs, the spinner and its words in the middle */
+.chart-card.is-loading {
+    min-height: 320px;
+}
+
+.loading {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacingVerticalM);
+    font-size: var(--fontSizeBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+.rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalS);
+}
+
+/* Label, bar and total, 12 px apart */
+.bar-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalM);
+}
+
+/* A 200 px column: the name in 600 on one line, cut with an ellipsis, the project line under it in 12 px muted */
+.label {
+    flex: 0 0 200px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+    text-decoration: none;
+}
+
+.name:hover {
+    text-decoration: underline;
+}
+
+.project {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* 24 px tall, no track fill, segments 2 px apart so the card shows between them */
+.bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 24px;
+}
+
+.bar.empty {
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+    color: var(--colorNeutralForeground3);
+}
+
+/* Never under 6 px, so a small share can still be seen, hovered and clicked (decision 14) */
+.segment {
+    display: block;
+    height: 24px;
+    min-width: 6px;
+}
+
+/* A 2 px radius on the outer ends only */
+.segment:first-child {
+    border-start-start-radius: 2px;
+    border-end-start-radius: 2px;
+}
+
+.segment:last-of-type {
+    border-start-end-radius: 2px;
+    border-end-end-radius: 2px;
+}
+
+/* Hover, as drawn: a 2 px ring in the darkest foreground with a 2 px inset in the card's background (decision 15) */
+.segment:hover {
+    outline: 2px solid var(--colorNeutralBackground1);
+    outline-offset: -2px;
+    box-shadow: 0 0 0 2px var(--colorNeutralForeground1);
+}
+
+/* Keyboard focus: Fluent's focus ring, as everywhere (DASH-ADR-002, 2026-10-13 amendment) */
+.segment:focus-visible,
+.name:focus-visible {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+/* The total after the bar: a 32 px column, right-aligned, 600; muted at 0 */
+.total {
+    flex: 0 0 32px;
+    text-align: end;
+    font-weight: var(--fontWeightSemibold);
+}
+
+.total.muted {
+    color: var(--colorNeutralForeground3);
+}
+
+/* The severity colours, from tokens.css, on the segments and the tooltip's swatch; never repainted (decision 14) */
+.severity-critical {
+    background: var(--dash-severity-critical);
+}
+
+.severity-high {
+    background: var(--dash-severity-high);
+}
+
+.severity-medium {
+    background: var(--dash-severity-medium);
+}
+
+.severity-low {
+    background: var(--dash-severity-low);
+}
+
+/* The tooltip: the repository in 600, the swatch and count, then the hint muted, one line each, 12 px, at least 180 px
+   wide as drawn */
+.tooltip-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 180px;
+}
+
+.tooltip-title,
+.tooltip-count,
+.tooltip-hint {
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalSNudge);
+    font-size: var(--fontSizeBase200);
+    line-height: var(--lineHeightBase200);
+}
+
+.tooltip-title {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.tooltip-hint {
+    color: var(--colorNeutralForeground3);
+}
+
+.swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+}
