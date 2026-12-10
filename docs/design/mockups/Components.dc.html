@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fluent component map</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#9D2F84}a:hover{color:#771F62}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #FAFAFA; color: #242424; font-family: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; font-size: 14px; line-height: 20px">
+<div style="max-width: 1376px; margin: 0 auto; box-sizing: border-box; padding: 32px; display: flex; flex-direction: column; gap: 24px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Fluent component map</h1>
+<p style="margin: 0; color: #616161">Every element on the five screens and the dialog, with the Fluent UI Blazor component that builds it. Names are the v4 names; v5.0.0 may have renamed some, so check the v5 docs and migration guide first and record any swap in DASH-ADR-002.</p>
+</div>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Shared, every screen</h2>
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 900px">
+<thead><tr style="height: 36px; border-bottom: 1px solid #E0E0E0; color: #424242; text-align: left"><th scope="col" style="padding: 0 12px; font-weight: 600; width: 260px">Element</th><th scope="col" style="padding: 0 12px; font-weight: 600; width: 320px">Fluent component</th><th scope="col" style="padding: 0 12px; font-weight: 600">Notes</th></tr></thead>
+<tbody>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Shell</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentLayout, FluentHeader, FluentNavMenu + FluentNavLink, FluentBodyContent</td><td style="padding: 8px 12px">Header neutral (override its accent fill): hamburger FluentButton IconOnly on the left that collapses the nav to an icon rail, app name, Blacklight logo centred (FluentAnchor + img, 30 px), user slot right. Four nav links; the selected one shows its icon and text in the accent. Footer strip is a plain div inside the layout.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Page title, subtitle</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentLabel Typo.Header (h1) / Typo.Body</td><td style="padding: 8px 12px">24/32 600 and 14/20 #616161. One of each per page.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Severity, status badges</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentBadge Appearance Filled / Outline</td><td style="padding: 8px 12px">Fill and text from the token sheet. Label always in the badge; never colour alone.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Type icons</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentIcon Key / Box / Code (Regular, Size16)</td><td style="padding: 8px 12px">Icon plus label in grids and the detail header, icon only in tight chips with a FluentTooltip.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Relative times</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentTooltip</td><td style="padding: 8px 12px">"7 h ago" with "2026-10-12 02:00 UTC" in the tooltip. One helper for every time on every page.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Loading, page</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentProgressRing</td><td style="padding: 8px 12px">32 px, accent, centred, with "Reading the scan database" in 12 px muted text.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Loading, grid</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentSkeleton (Shimmer) rows</td><td style="padding: 8px 12px">Header row stays; six skeleton rows at 36 px below it.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Error</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentMessageBar Intent Error, AllowDismiss false</td><td style="padding: 8px 12px">"Can't &lt;do the thing&gt; right now. The error is in the log." Replaces the content; the circuit stays up.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Empty</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentCard with FluentIcon 40 px + two FluentLabels</td><td style="padding: 8px 12px">Says what happens next. Copy per screen on the artboards.</td></tr>
+<tr><td style="padding: 8px 12px">Toasts</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentToast via IToastService, bottom right</td><td style="padding: 8px 12px">Success intent. Scan now: no action. Mark false positive and Mark resolved: an Undo action.</td></tr>
+</tbody></table></div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Home /</h2>
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 900px">
+<tbody>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px; width: 260px">Stat cards ×5</td><td style="padding: 8px 12px; width: 320px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentCard inside FluentAnchor</td><td style="padding: 8px 12px">Whole card is the link. Open findings → /findings · Critical → ?severity=Critical · High → ?severity=High · Repositories scanned → /repositories · Last scan → /scans.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Open findings per repository</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">Fluent UI Blazor v5 horizontal stacked bar chart</td><td style="padding: 8px 12px">One bar per repo, segments Critical → Low, sorted by Critical desc. Segment click → /findings?repo=&amp;severity=. Blazor-ApexCharts only if v5 has no horizontal stacked bar; DASH-ADR-003 records the choice. Full spec on the chart artboard.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Open findings by type</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">Fluent UI Blazor v5 donut chart</td><td style="padding: 8px 12px">Three slices, total in the centre, legend rows are FluentAnchors to /findings?type=.</td></tr>
+<tr><td style="padding: 8px 12px">Needs attention</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentCard, list of FluentAnchor rows, FluentBadge per reason</td><td style="padding: 8px 12px">Rows from three queries: last ScanRun Failed, newest ScanRun older than 7 days, any open Critical. Each row → that repo's findings (Failed rows → /scans?repo=).</td></tr>
+</tbody></table></div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Repositories /repositories</h2>
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 900px">
+<tbody>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px; width: 260px">Search</td><td style="padding: 8px 12px; width: 320px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentSearch</td><td style="padding: 8px 12px">Filters by name or project as you type. 280 px.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Grid</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentDataGrid, RowSize 36, OnRowClick</td><td style="padding: 8px 12px">Sorted by Repository asc by default. Row click → /findings?repo=&lt;id&gt;.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Repository column</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">TemplateColumn + FluentTooltip</td><td style="padding: 8px 12px">Name 600 with project underneath in 12 px muted; tooltip carries the Azure DevOps ID because two repos share a name.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Default branch</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">PropertyColumn</td><td style="padding: 8px 12px">Mono.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Last scan</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">TemplateColumn: FluentBadge + FluentTooltip</td><td style="padding: 8px 12px">Status badge then relative time; Running shows "started 31 min ago".</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Open findings</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">TemplateColumn: FluentBadge ×n</td><td style="padding: 8px 12px">"2 Critical · 5 High", severity order, zero counts omitted, "No open findings" muted when none.</td></tr>
+<tr><td style="padding: 8px 12px">Scan now</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">TemplateColumn: FluentButton Appearance Outline; FluentProgressRing 12 px while Running</td><td style="padding: 8px 12px">Sends through QueueClients, then FluentToast. Disabled and labelled "Running" while the newest ScanRun is Running. Send failure → FluentMessageBar above the grid.</td></tr>
+</tbody></table></div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Findings /findings</h2>
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 900px">
+<tbody>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px; width: 260px">Repository filter</td><td style="padding: 8px 12px; width: 320px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentSelect</td><td style="padding: 8px 12px">"All repositories" default. Options "name · project" so the two victim-repos are telling apart.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Severity filter</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">Four FluentButton toggles (aria-pressed) with a colour dot; FluentCombobox Multiple if v5 styles cleaner</td><td style="padding: 8px 12px">None pressed = all. Pressed: #EBEBEB fill, dark stroke, check icon.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Type filter</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentCombobox Multiple</td><td style="padding: 8px 12px">Secret, Package, Code pattern.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Status control</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentTabs, or a FluentToggle group</td><td style="padding: 8px 12px">Open default, Suppressed, Resolved, All. Selected: #EBEBEB fill, 2 px accent underline.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Search, Clear filters</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentSearch, FluentAnchor</td><td style="padding: 8px 12px">Search over file path and rule name. Clear resets the URL to /findings.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Count line</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentLabel Typo.Caption</td><td style="padding: 8px 12px">"25 findings, filtered from 41".</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Grid</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentDataGrid, RowSize 36, Pagination past 50, OnRowClick</td><td style="padding: 8px 12px">Default sort Severity desc then Last seen desc. Columns: Severity (FluentBadge) · Finding (FluentIcon + name) · Repository · Location (mono, left-truncated) · First seen · Last seen · Status (FluentBadge) · action button.</td></tr>
+<tr><td style="padding: 8px 12px">Row action</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentButton Outline, 28 px</td><td style="padding: 8px 12px">"Mark false positive" on Open rows opens the dialog in place; "Reopen" on Suppressed and Resolved rows. Click does not open the row.</td></tr>
+</tbody></table></div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Finding detail /findings/{id}</h2>
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 900px">
+<tbody>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px; width: 260px">Breadcrumb</td><td style="padding: 8px 12px; width: 320px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentBreadcrumb + FluentBreadcrumbItem</td><td style="padding: 8px 12px">Findings › rule name. Back keeps the previous filters.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Header</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentBadge, FluentLabel h1, FluentIcon, FluentBadge, FluentButton Accent + Outline</td><td style="padding: 8px 12px">Open: Mark false positive (the one accent button) and Mark resolved. Suppressed or Resolved: Reopen only. A FluentMessageBar Intent Info under the header shows who suppressed it and why.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Where, What, Evidence, History</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentCard ×4, FluentButton IconOnly Copy, FluentAnchor external</td><td style="padding: 8px 12px">Left column 2/3, History 1/3. Evidence by type: Secret = masked preview + SHA-256 prefix only; Package = name, version, fixed-in, advisory link; Code pattern = the lines in a mono block with the flagged line tinted #FBE9E2.</td></tr>
+<tr><td style="padding: 8px 12px">History rows</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">Plain list from FindingEvents</td><td style="padding: 8px 12px">Newest first, UTC tooltip, runs of nightly re-finds collapsed to one row with Show all. Actor shows "[user]" until sign-in.</td></tr>
+</tbody></table></div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">Scan activity /scans and the dialog</h2>
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 900px">
+<tbody>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px; width: 260px">Toolbar</td><td style="padding: 8px 12px; width: 320px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentSelect, four FluentButton toggles</td><td style="padding: 8px 12px">Repository, then Running / Completed / PartiallyCompleted / Failed chips.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Grid</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentDataGrid over ScanRuns, RowSize 36, newest first</td><td style="padding: 8px 12px">Repository (name, project) · Started (relative, UTC tooltip) · Status (FluentBadge, Running with a ring) · Duration (m:ss once EndedUtc is mapped, "—" while Running). Row click → /findings?repo=.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Mark false positive dialog</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentDialog via IDialogService, 480 px</td><td style="padding: 8px 12px">Title, finding named in the subtitle, close icon; Escape closes.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Reason</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentTextArea Required, Rows 3</td><td style="padding: 8px 12px">Placeholder "Why is this not a real finding?". Confirm disabled until it has text.</td></tr>
+<tr style="border-bottom: 1px solid #E0E0E0"><td style="padding: 8px 12px">Suppress until</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentDatePicker</td><td style="padding: 8px 12px">Optional, placeholder "Indefinitely". Stored as SuppressedUntilUtc.</td></tr>
+<tr><td style="padding: 8px 12px">Footer</td><td style="padding: 8px 12px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px">FluentButton Outline Cancel, FluentButton Accent Confirm</td><td style="padding: 8px 12px">Confirm writes Findings and a FindingEvents row, updates the chip in place, shows the toast with Undo.</td></tr>
+</tbody></table></div>
+</section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1320}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+/*
+   The dashboard's own colours: the ones Fluent UI Blazor has no token for, from the token sheet in
+   docs/design/mockups/Tokens.dc.html (Issue 2 design, decision 7). Light theme only (decision 1).
+
+   Components never hold a hex colour (a test checks): they use these variables, or Fluent's own tokens for neutrals,
+   text, spacing and type, and Fluent's brand tokens for the accent, which Branding/Brand.cs hands to Fluent's theme.
+*/
+:root {
+    /* Severity: filled badges with the label always shown, and the chart segments. Each -text colour passes WCAG AA on
+       its fill at 12 px; Medium's amber takes dark text. */
+    --dash-severity-critical: #962040;
+    --dash-severity-critical-text: #FFFFFF;
+    --dash-severity-high: #C74E0A;
+    --dash-severity-high-text: #FFFFFF;
+    --dash-severity-medium: #EAA300;
+    --dash-severity-medium-text: #242424;
+    --dash-severity-low: #4A6B80;
+    --dash-severity-low-text: #FFFFFF;
+
+    /* Finding and scan run status. Open, Suppressed and Running use Fluent's neutral and brand tokens instead. */
+    --dash-status-resolved: #107C10;
+    --dash-status-resolved-text: #FFFFFF;
+    --dash-status-completed: var(--dash-status-resolved);
+    --dash-status-completed-text: var(--dash-status-resolved-text);
+    --dash-status-partially-completed: var(--dash-severity-medium);
+    --dash-status-partially-completed-text: var(--dash-severity-medium-text);
+    --dash-status-failed: var(--dash-severity-critical);
+    --dash-status-failed-text: var(--dash-severity-critical-text);
+
+    /* Finding type: the donut on Home and its legend only */
+    --dash-type-secret: #A86B00;
+    --dash-type-package: #3B5BDB;
+    --dash-type-code-pattern: #0E8A6C;
+}

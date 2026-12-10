@@ -1,0 +1,24 @@
+@* The nav from Shell.dc.html, listing only pages that exist: each later Issue adds its own item here, with a test, in the
+   same pull request as its page (Issue 2 design, decisions 2 and 13). Fluent's nav paints its own grey, so it gives
+   that up for the white the layout puts under it. *@
+<div class="app-nav">
+    <FluentNav Style="background: none;">
+        <FluentNavItem Href="/" Match="NavLinkMatch.All"
+                       IconRest="@(new Icons.Regular.Size20.Home())"
+                       IconActive="@(new Icons.Filled.Size20.Home())">Home</FluentNavItem>
+        @* Fluent's Database icon, outlined at rest and filled when selected (Issue 3 design, decision 28) *@
+        <FluentNavItem Href="/repositories"
+                       IconRest="@(new Icons.Regular.Size20.Database())"
+                       IconActive="@(new Icons.Filled.Size20.Database())">Repositories</FluentNavItem>
+        @* Fluent's Shield icon, outlined at rest and filled when selected, between Repositories and Scan activity as Shell.dc.html
+           orders them. Matched by prefix, so it is selected on /findings, filtered or not, and on every /findings/{id}
+           (Issue 5 design, decision 49). *@
+        <FluentNavItem Href="/findings" Match="NavLinkMatch.Prefix"
+                       IconRest="@(new Icons.Regular.Size20.Shield())"
+                       IconActive="@(new Icons.Filled.Size20.Shield())">Findings</FluentNavItem>
+        @* Fluent's History icon, after Findings (Issue 4 design, decision 21) *@
+        <FluentNavItem Href="/scans"
+                       IconRest="@(new Icons.Regular.Size20.History())"
+                       IconActive="@(new Icons.Filled.Size20.History())">Scan activity</FluentNavItem>
+    </FluentNav>
+</div>

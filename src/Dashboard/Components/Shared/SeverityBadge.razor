@@ -1,0 +1,36 @@
+@using System.Globalization
+@using Dashboard.Data
+
+@* The severity badge, one for the Findings page and the finding's own page (Issue 5 design, decision 16): a filled badge with
+   the severity's name, never a colour alone, in Issue 2's --dash-severity-* variables. Repositories' count badges keep their
+   own styles. Its wrapper is the component's own element, which Blazor's scoped styles can reach: they never reach the
+   elements a child component draws, as the badge's are. *@
+<span class="severity-badge">
+    <FluentBadge Class="@SeverityClass">@Text</FluentBadge>
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public Severity Severity { get; set; }
+
+    // Home's legend writes the total after the name, "Critical 5" (Issue 6 design, decision 11)
+    [Parameter]
+    public int? Count { get; set; }
+
+    private string Text
+    {
+        get
+        {
+            return Count is int count ? string.Create(CultureInfo.InvariantCulture, $"{Severity} {count}") : Severity.ToString();
+        }
+    }
+
+    // The class the badge's colours in SeverityBadge.razor.css are written against: severity-critical, severity-high and so on
+    private string SeverityClass
+    {
+        get
+        {
+            return "severity-" + Severity.ToString().ToLowerInvariant();
+        }
+    }
+}

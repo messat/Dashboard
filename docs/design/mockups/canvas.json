@@ -1,0 +1,75 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-10-12T09:20:00Z"},
+  "title": "Code Repo Analysis Dashboard",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Tokens.dc.html": {"x": 0, "y": 0, "w": 1440, "h": 1240, "title": "Token sheet", "expand": "fill"},
+    "Components.dc.html": {"x": 1520, "y": 0, "w": 1440, "h": 1320, "title": "Fluent component map", "expand": "fill"},
+    "ChartSpec.dc.html": {"x": 3040, "y": 0, "w": 1440, "h": 980, "title": "Chart style spec", "expand": "fill"},
+
+    "Shell.dc.html": {"x": 0, "y": 1740, "w": 1440, "h": 900, "title": "App shell, annotated", "expand": "fill"},
+
+    "Main.dc.html": {"x": 0, "y": 3060, "w": 1440, "h": 1080, "title": "Home, populated", "expand": "fill", "is_interactive": true},
+    "HomeLoading.dc.html": {"x": 1520, "y": 3060, "w": 1440, "h": 900, "title": "Home, loading", "expand": "fill"},
+    "HomeEmpty.dc.html": {"x": 3040, "y": 3060, "w": 1440, "h": 900, "title": "Home, empty", "expand": "fill"},
+
+    "Repositories.dc.html": {"x": 0, "y": 4560, "w": 1440, "h": 900, "title": "Repositories, populated + Scan now toast", "expand": "fill", "is_interactive": true},
+    "RepositoriesSendFailed.dc.html": {"x": 1520, "y": 4560, "w": 1440, "h": 900, "title": "Repositories, Scan now send failed", "expand": "fill"},
+    "RepositoriesLoading.dc.html": {"x": 3040, "y": 4560, "w": 1440, "h": 900, "title": "Repositories, loading", "expand": "fill"},
+    "RepositoriesEmpty.dc.html": {"x": 4560, "y": 4560, "w": 1440, "h": 900, "title": "Repositories, empty", "expand": "fill"},
+    "RepositoriesError.dc.html": {"x": 6080, "y": 4560, "w": 1440, "h": 900, "title": "Repositories, error (the one error example)", "expand": "fill"},
+
+    "Findings.dc.html": {"x": 0, "y": 5880, "w": 1440, "h": 1480, "title": "Findings, populated", "expand": "fill", "is_interactive": true},
+    "FindingsLoading.dc.html": {"x": 1520, "y": 5880, "w": 1440, "h": 900, "title": "Findings, loading", "expand": "fill"},
+    "FindingsEmptyFiltered.dc.html": {"x": 3040, "y": 5880, "w": 1440, "h": 900, "title": "Findings, empty with filters", "expand": "fill"},
+    "FindingsEmpty.dc.html": {"x": 4560, "y": 5880, "w": 1440, "h": 900, "title": "Findings, empty without filters", "expand": "fill"},
+
+    "FindingDetail.dc.html": {"x": 0, "y": 7780, "w": 1440, "h": 1240, "title": "Finding detail, Open (package)", "expand": "fill", "is_interactive": true},
+    "FindingDetailSuppressed.dc.html": {"x": 1520, "y": 7780, "w": 1440, "h": 1240, "title": "Finding detail, Suppressed (secret)", "expand": "fill"},
+    "FindingDetailLoading.dc.html": {"x": 3040, "y": 7780, "w": 1440, "h": 900, "title": "Finding detail, loading", "expand": "fill"},
+    "FindingDetailNotFound.dc.html": {"x": 4560, "y": 7780, "w": 1440, "h": 900, "title": "Finding detail, not found", "expand": "fill"},
+
+    "ScanActivity.dc.html": {"x": 0, "y": 9440, "w": 1440, "h": 1120, "title": "Scan activity, populated", "expand": "fill", "is_interactive": true},
+    "ScanActivityLoading.dc.html": {"x": 1520, "y": 9440, "w": 1440, "h": 900, "title": "Scan activity, loading", "expand": "fill"},
+    "ScanActivityEmpty.dc.html": {"x": 3040, "y": 9440, "w": 1440, "h": 900, "title": "Scan activity, empty", "expand": "fill"},
+
+    "MarkFalsePositive.dc.html": {"x": 0, "y": 10980, "w": 1440, "h": 1240, "title": "Mark false positive dialog", "expand": "fill", "is_interactive": true}
+  },
+  "order": [
+    "Main.dc.html", "HomeLoading.dc.html", "HomeEmpty.dc.html",
+    "Tokens.dc.html", "Components.dc.html", "ChartSpec.dc.html",
+    "Shell.dc.html",
+    "Repositories.dc.html", "RepositoriesSendFailed.dc.html", "RepositoriesLoading.dc.html", "RepositoriesEmpty.dc.html", "RepositoriesError.dc.html",
+    "Findings.dc.html", "FindingsLoading.dc.html", "FindingsEmptyFiltered.dc.html", "FindingsEmpty.dc.html",
+    "FindingDetail.dc.html", "FindingDetailSuppressed.dc.html", "FindingDetailLoading.dc.html", "FindingDetailNotFound.dc.html",
+    "ScanActivity.dc.html", "ScanActivityLoading.dc.html", "ScanActivityEmpty.dc.html",
+    "MarkFalsePositive.dc.html"
+  ],
+  "notes": {
+    "t-specs": {"x": 0, "y": -300, "text": "Tokens, Fluent component map, chart style spec", "kind": "title1", "maxW": 4400},
+    "t-shell": {"x": 0, "y": 1440, "text": "App shell", "kind": "title1", "maxW": 2000},
+    "t-home": {"x": 0, "y": 2760, "text": "Home  /", "kind": "title1", "maxW": 4400},
+    "t-repos": {"x": 0, "y": 4260, "text": "Repositories  /repositories", "kind": "title1", "maxW": 7520},
+    "t-findings": {"x": 0, "y": 5580, "text": "Findings  /findings", "kind": "title1", "maxW": 6000},
+    "t-detail": {"x": 0, "y": 7480, "text": "Finding detail  /findings/{id}", "kind": "title1", "maxW": 6000},
+    "t-scans": {"x": 0, "y": 9140, "text": "Scan activity  /scans", "kind": "title1", "maxW": 4400},
+    "t-dialog": {"x": 0, "y": 10680, "text": "Mark false positive dialog", "kind": "title1", "maxW": 2000},
+
+    "n-shell": {"x": 1520, "y": 1740, "w": 460, "maxH": 760, "fill": "purple", "text": "Shell, Fluent components\n\nFluentLayout wraps everything.\nFluentHeader: 48 px, neutral white fill with a 1 px bottom stroke. Override its default accent fill: the accent is reserved for the one primary action per view.\nLeft: hamburger FluentButton (IconOnly, Navigation icon, aria-expanded) that puts the nav aside, then the 24 px accent shield mark and the app name \"Code Repo Analysis\", one link to /.\nCentre: Blacklight Software logo, 30 px tall, absolutely centred, a link to /.\nUser slot: 32 px square on the right, empty. Entra avatar lands here with Easy Auth.\nFluentNavMenu 240 px, with FluentNavLink x4: Home, Repositories, Findings, Scan activity. Selected link: icon and text in the accent #9D2F84, neutral fill #EBEBEB, 3 px accent bar on the left, 600 weight. The hamburger collapses the menu to a 48 px icon rail.\nFluentBodyContent: padding 24 px 32 px; every page = title (24/32, 600), one-line subtitle (14/20, #616161), toolbar (filters left, primary action right), content, then states.\nFooter strip 32 px, #F5F5F5, 12 px #616161: \"Scan database: 7 repositories · Scan now sends to scan-ondemand\". Never the page's message.\nHolds at 1024: nav collapses to icons, toolbar wraps, grids scroll in a box."},
+
+    "n-home": {"x": 4560, "y": 3060, "w": 460, "maxH": 900, "fill": "purple", "text": "Home, Fluent components\n\nStat cards: FluentCard x5, each the whole card is an <a> to a Findings filter. Open findings → /findings, Critical → /findings?severity=Critical, High → ?severity=High, Repositories scanned → /repositories, Last scan → /scans.\nMain chart: Fluent UI Blazor v5 horizontal stacked bar (Blazor-ApexCharts only if v5 has none, DASH-ADR-003). One bar per repo, segments Critical→Low, sorted by Critical desc. Segment click → /findings?repo=X&severity=Y. Legend = four severity chips. One tooltip on hover (drawn on the High segment).\nSide chart: v5 donut, Secrets / Packages / Code patterns, slice click → /findings?type=Y. Legend chips carry the counts.\nNeeds attention: plain list, one line per repo, FluentBadge for the reason, each line an <a> to that repo's findings. Sources: last scan Failed, not scanned ≥7 days, any Critical.\nNot built: 30-day trend (no history in the schema).\nLoading: FluentSkeleton in the cards, FluentProgressRing in the chart cards.\nEmpty: \"Scan database: 0 repositories. The scanner adds a repository the first time it scans it.\""},
+
+    "n-repos": {"x": 7600, "y": 4560, "w": 460, "maxH": 900, "fill": "purple", "text": "Repositories, Fluent components\n\nToolbar: FluentSearch (name or project) left; no primary action on the right, Scan now lives on each row.\nFluentDataGrid, sortable, rows 36 px. Columns: Repository (TemplateColumn: name 600 + project name under, FluentTooltip with the Azure DevOps ID because two repos share a name) · Default branch (PropertyColumn, mono) · Last scan (TemplateColumn: FluentBadge status + relative time, FluentTooltip absolute UTC) · Open findings (TemplateColumn: severity chips \"2 Critical · 5 High\", \"No open findings\" muted) · Scan now (TemplateColumn: FluentButton Outline, one per row; seven accent buttons would break the one-primary-per-view rule).\nScan now click → QueueClients sends, FluentToast \"Scan requested for <name>. Results appear after the next run.\" Button reads \"Running\" with FluentProgressRing 16 px and is disabled while the latest ScanRun is Running.\nSend failure: FluentMessageBar intent Error above the grid, \"Couldn't send the scan request. The error is in the log.\" (second artboard).\nRow click → /findings?repo=<id>.\nLoading: grid header + FluentSkeleton rows. Empty: same copy as Home. Error: FluentMessageBar, not dismissible, grid absent."},
+
+    "n-findings": {"x": 6080, "y": 5880, "w": 460, "maxH": 1000, "fill": "purple", "text": "Findings, Fluent components\n\nFilters live in the URL: /findings?repo=&severity=&type=&status=&q=\nToolbar: FluentSelect Repository · severity multi-select as four toggle chips (FluentCombobox multi if chips are awkward in v5) · FluentCombobox Type multi · status segmented control (FluentTabs or a FluentToggle group, whichever v5 styles cleaner): Open default, Suppressed, Resolved, All · FluentSearch over file path and rule name · Clear filters link.\nCount line: \"25 findings, filtered from 41\".\nFluentDataGrid, 36 px rows, paginated past 50. Columns: Severity (FluentBadge filled, label always) · Finding (FluentIcon Key/Box/Code + rule name) · Repository (name, project muted) · Location (mono, truncated from the LEFT so the file name survives: direction rtl + text-overflow ellipsis) · First seen · Last seen (relative, UTC in FluentTooltip) · Status (FluentBadge: Open outline, Suppressed neutral filled + \"until <date>\", Resolved green) · Mark false positive (FluentButton Outline on every Open row; Reopen on Suppressed/Resolved rows).\nDefault sort: Severity desc, then Last seen desc. Sort indicator on Severity.\nRow click → /findings/{id}. The row button opens the dialog without leaving the grid.\nNot built: multi-select, bulk actions.\nEmpty with filters: \"No findings match these filters\" + Clear filters. Without: \"No open findings\"."},
+
+    "n-detail": {"x": 6080, "y": 7780, "w": 460, "maxH": 1000, "fill": "purple", "text": "Finding detail, Fluent components\n\nFluentBreadcrumb: Findings › <rule name>.\nHeader: FluentBadge severity · rule name as the page title · FluentIcon type + label · FluentBadge status. Actions on the right: Open → Mark false positive (FluentButton Accent, the one primary) + Mark resolved (Outline). Suppressed or Resolved → Reopen (Accent).\nWhere (FluentCard): repository, branch, file path in mono with a copy FluentButton (IconOnly, aria-label \"Copy path\"), line number.\nWhat (FluentCard): rule description, why it matters, how to fix. Plain English, three short paragraphs.\nEvidence (FluentCard), by type. Secret: masked preview sk_live_****3f9a and the SHA-256 prefix, never the raw value, not in a tooltip either. Package: name, version found, fixed-in, advisory FluentAnchor (external). Code pattern: the offending lines in a mono block, the flagged line tinted.\nHistory (FluentCard): FindingEvents newest first, timestamp with UTC tooltip, actor \"by <user>\" is a placeholder until sign-in; design it, don't hide it.\nLoading: FluentProgressRing centred. Not found: message + link back to Findings. Error: the shared message bar."},
+
+    "n-scans": {"x": 4560, "y": 9440, "w": 460, "maxH": 800, "fill": "purple", "text": "Scan activity, Fluent components\n\nToolbar: FluentSelect Repository · Status multi-select chips (Running, Completed, PartiallyCompleted, Failed).\nFluentDataGrid over ScanRuns, newest first, 36 px rows: Repository (name, project under) · Started (relative, FluentTooltip absolute UTC) · Status (FluentBadge: Running accent + FluentProgressRing 16 px, Completed green, PartiallyCompleted amber with dark text, Failed red) · Duration (m:ss once EndedUtc is mapped; \"—\" while Running).\nRow click → /findings?repo=<id>.\nFailed rows: red badge only, never a tinted row. The same rows feed Home's Needs attention.\nLoading: FluentSkeleton rows. Empty: \"No scans yet. The nightly job adds a row the first time it runs.\""},
+
+    "n-dialog": {"x": 1520, "y": 10980, "w": 460, "maxH": 800, "fill": "purple", "text": "Mark false positive, Fluent components\n\nFluentDialog via IDialogService, 480 px, title + the finding named in the subtitle. Escape and the X close it.\nReason: FluentTextArea, required, 3 rows, placeholder \"Why is this not a real finding?\". Confirm stays disabled until it has text.\nSuppress until: FluentDatePicker, optional, placeholder \"Indefinitely\". Blank = indefinitely.\nFooter: Cancel (Outline) · Confirm (Accent, the one primary).\nOn confirm: writes Findings.Status = Suppressed, SuppressedUntilUtc, SuppressedBy (placeholder user), SuppressionReason, adds a FindingEvents row; the status chip updates in place; FluentToast \"Marked false positive\" with an Undo action (drawn on the artboard, bottom right).\nMark resolved uses the same toast pattern without the dialog."}
+  },
+  "designSystems": []
+}

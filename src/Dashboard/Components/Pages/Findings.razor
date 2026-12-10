@@ -1,0 +1,1018 @@
+@page "/findings"
+@attribute [StreamRendering]
+@implements IDisposable
+@using System
+@using System.Collections.Generic
+@using System.Globalization
+@using System.Linq
+@using System.Threading
+@using Dashboard.Data
+@using Microsoft.Extensions.Logging
+@inject IFindingQueries Queries
+@inject TimeProvider Clock
+@inject ILogger<Findings> Logger
+@inject PersistentComponentState ApplicationState
+@inject NavigationManager Navigation
+@inject FindingsListAddress ListAddress
+@inject INotificationService Notifications
+@inject IFindingTriage Triage
+
+@* Findings.dc.html: every finding the scanner has recorded, worst first, with its type, repository, location, when it was first
+   and last seen and its status, filtered by repository, severity, type, status and a search from the URL, 50 findings a page,
+   re-read every 10 seconds, with Mark false positive on each Open row and Reopen on each Suppressed or Resolved one. Built as
+   Scan activity is (Issue 5 design, decisions 15 to 33, 39 to 41 and 43 to 47). *@
+<PageHeader Title="Findings" Subtitle="Triage what the scanner found. Filters live in the URL, so any view here can be shared as a link.">
+    <Filters>
+        @* Every repository, with or without findings, each labelled as its Repository cell is, so twins are told apart (decisions
+           18 and 25). Named for screen readers only, as Scan activity's is: the dropdown's own button takes its name from a
+           field label, else the placeholder, else "Select an option" (Fluent's Select.Initialize), and not from the AriaLabel
+           on the element around it, so the name is the placeholder too. An option is always selected, so the placeholder is
+           never drawn. 280 px for a twin's label, "victim-repo · Kudos Wall · 36c582af". Disabled until the first read, which
+           brings the options. *@
+        <FluentSelect TOption="string" TValue="string" AriaLabel="Repository" Placeholder="Repository" Width="280px" Disabled="@FiltersDisabled"
+                      Value="@RepositoryValue" ValueChanged="@((string? value) => SelectRepositoryAsync(value))">
+            @* Selected given to each option on every render: Fluent marks an option selected only when it is first drawn, so a
+               filter changed by the URL would otherwise leave the old option marked *@
+            <FluentOption TValue="string" Value="@AllRepositories" Text="All repositories" Selected="@(RepositoryValue == AllRepositories)" />
+            @foreach (RepositoryOption option in _repositories ?? Array.Empty<RepositoryOption>())
+            {
+                string value = OptionValue(option.Id);
+                <FluentOption @key="@option.Id" TValue="string" Value="@value" Text="@OptionLabel(option)" Selected="@(RepositoryValue == value)" />
+            }
+        </FluentSelect>
+
+        @* Four chips, worst first, each with a 10 px dot in its badge's colour and its name, so colour never carries the meaning
+           alone. None pressed shows every severity; one or more show the findings of any of them (decision 25). *@
+        <div class="severity-chips" role="group" aria-label="Severity">
+            @foreach (Severity severity in SeverityChips)
+            {
+                @* Fluent's toggle button flips its own Pressed on a click; the page sets it back from its filters on the render
+                   that follows, so the two never disagree *@
+                <FluentToggleButton Shape="ButtonShape.Circular" Pressed="@_filter.Severities.Contains(severity)" Disabled="@FiltersDisabled"
+                                    OnClick="@(() => ToggleSeverityAsync(severity))">
+                    <span class="dot @SeverityClass(severity)"></span>@severity
+                </FluentToggleButton>
+            }
+        </div>
+
+        @* Three chips, in the enum's order, each with its type's icon before its name; none pressed shows every type (decision
+           25). The icon is decoration here, which the chip's text names. *@
+        <div class="type-chips" role="group" aria-label="Type">
+            @foreach (ScannerType type in AllTypes)
+            {
+                <FluentToggleButton Shape="ButtonShape.Circular" Pressed="@_filter.Types.Contains(type)" Disabled="@FiltersDisabled"
+                                    OnClick="@(() => ToggleTypeAsync(type))">
+                    <FluentIcon Value="@FindingTypeIcon.IconFor(type)" />@FindingTypeIcon.Label(type)
+                </FluentToggleButton>
+            }
+        </div>
+
+        @* Four buttons with exactly one pressed, Open to start with: Open, Suppressed and Resolved, and All for none of them
+           (decision 25) *@
+        <div class="status-buttons" role="group" aria-label="Status">
+            @foreach (FindingState? status in StatusButtons)
+            {
+                <FluentToggleButton Pressed="@(_filter.State == status)" Disabled="@FiltersDisabled"
+                                    OnClick="@(() => SelectStatusAsync(status))">@StatusLabel(status)</FluentToggleButton>
+            }
+        </div>
+
+        @* Read once the person stops typing for 400 ms, which the browser waits out before it tells the page, and not on every
+           key, and at most 200 characters, as the URL's is (decision 26). *@
+        <FluentTextInput TextInputType="TextInputType.Search" Placeholder="Search file path or rule name" AriaLabel="Search file path or rule name"
+                         Width="260px" MaxLength="@SearchMaxLength" Immediate="true" ImmediateDelay="@SearchDelayMilliseconds" Disabled="@FiltersDisabled"
+                         Value="@_searchText" ValueChanged="@((string? text) => SearchAsync(text))">
+            <StartTemplate>
+                <FluentIcon Value="@(new Icons.Regular.Size16.Search())" />
+            </StartTemplate>
+        </FluentTextInput>
+
+        @* The way back to the defaults, only when a filter is away from them (decision 25) *@
+        @if (!Same(_filter, FindingFilter.Default))
+        {
+            <a class="clear-filters" href="/findings">Clear filters</a>
+        }
+
+    </Filters>
+</PageHeader>
+
+@* The count is a line of its own under the toolbar, as Findings.dc.html draws it, and not the toolbar's last item, where it
+   ended up at the end of a wrapped row: "41 findings", or "25 findings, filtered from 41" (decision 28). Above the bars and
+   the grid, whichever of them is shown. *@
+@if (CountText() is string count)
+{
+    <p class="count">@count</p>
+}
+
+@* The bars between the count and the grid, only when there is one to show. The space goes on each bar, as on Scan activity, so a
+   bar dismissed, which Fluent hides without telling the page, leaves no gap. *@
+@if (_live.Failed || _changedBars > 0 || _failedBars > 0)
+{
+    <div class="bars">
+        @* One bar for a read that fails, whether or not rows are shown: stale rows with a clear warning beat a blank page
+           (decision 33) *@
+        @if (_live.Failed)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false">
+                <strong>Can't read the scan database right now.</strong> The error is in the log. Trying again every 10 seconds.
+            </FluentMessageBar>
+        }
+
+        @* A finding changed before a Mark false positive, a Reopen or an Undo was saved, so nothing was saved, and the page has
+           read it again: a warning, which can be dismissed on the grid (decisions 41 and 44). Keyed by the number of such saves,
+           so one after the bar was dismissed brings a new bar rather than the hidden one, as Repositories' send-failed bar is. *@
+        @if (_changedBars > 0)
+        {
+            <FluentMessageBar @key="@ChangedBarKey()" Intent="MessageBarIntent.Warning">
+                <strong>This finding changed before your change was saved, so nothing was saved.</strong> It now shows its latest state.
+            </FluentMessageBar>
+        }
+
+        @* A Reopen or an Undo that could not be saved, the error in the log, and nothing read since nothing changed: an error,
+           which can be dismissed on the grid too, and keyed in the same way (decisions 41, 44 and 46). Mark false positive's own
+           failure stays in its dialog, so the reason typed is not lost. *@
+        @if (_failedBars > 0)
+        {
+            <FluentMessageBar @key="@FailedBarKey()" Intent="MessageBarIntent.Error">
+                <strong>Can't save the change right now.</strong> The error is in the log.
+            </FluentMessageBar>
+        }
+    </div>
+}
+
+@if (_page is not null && ShowsNoOpenFindings)
+{
+    @* FindingsEmpty.dc.html: no findings at all, or none open with the default filters (decision 32). The status words lead to
+       the other two statuses, where the kept findings are. *@
+    <div class="panel">
+        <FluentIcon Value="@(new Icons.Regular.Size16.ShieldCheckmark())" Width="40px" Color="Color.Custom" CustomColor="var(--dash-status-resolved)" />
+        <h2>No open findings</h2>
+        <p>Nothing is open across the @(RepositoryCountText()). Anything the next scan finds appears here; <a href="/findings?status=Suppressed">Suppressed</a> and <a href="/findings?status=Resolved">Resolved</a> findings are kept under their own status.</p>
+    </div>
+}
+else if (_page is not null && _page.MatchingCount == 0)
+{
+    @* FindingsEmptyFiltered.dc.html: findings exist but none match, and an empty grid would look like a broken read, so the page
+       says so, with the way back to every finding (decision 32) *@
+    <div class="panel">
+        <FluentIcon Value="@(new Icons.Regular.Size16.Filter())" Width="40px" Color="Color.Custom" CustomColor="var(--colorNeutralForeground3)" />
+        <h2>No findings match these filters</h2>
+        <p><a href="/findings">Clear filters</a></p>
+    </div>
+}
+else if (_page is not null || !_live.Failed)
+{
+    @* One grid for loading and for the rows, as on Scan activity. While the first read runs it holds FindingsLoading.dc.html:
+       the header row, six shimmering skeleton rows at the grid's own row size, and no data; once read, its items become the
+       rows (decision 31). Not two grids, one swapped for the other: a FluentDataGrid first drawn in a streamed update draws
+       its empty row and then, once its columns are collected, draws again without it in the same render batch, and ASP.NET
+       Core's streaming cannot send a batch naming a component already disposed, so the page would end in "The renderer does
+       not have a component" instead of its rows. This grid is first drawn in the first render, which is not streamed, so the
+       streamed update only changes its items.
+
+       The grid is given only the page of rows read, not the paginator's state: given that, it would page the 50 rows in memory
+       (decision 29). Medium, Fluent's 44 px row: v5's row sizes are 24, 32, 44 and 58 px, with no 36, and the two-line
+       Repository cell needs about 42 px (decision 31). A click on a row opens the finding, except on the link in its Finding
+       cell and on its button, which stop the click and Enter (decisions 22 and 23). *@
+    <div class="grid @(_page is null ? null : "clickable")" aria-busy="@(_page is null ? "true" : null)">
+        <FluentDataGrid TGridItem="FindingRow" Items="@(_page is null ? SkeletonRows : _page.Rows.AsQueryable())" ItemKey="@(row => row.Id)"
+                        RowSize="DataGridRowSize.Medium" OnRowClick="@OpenFinding">
+            <TemplateColumn Title="Severity" Width="84px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="56px" Height="14px" />
+                }
+                else
+                {
+                    <SeverityBadge Severity="@context.Severity" />
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Finding">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="200px" Height="12px" />
+                }
+                else
+                {
+                    FindingName name = NameOf(context);
+                    @* A real link, so it can be middle-clicked, copied and followed from the keyboard; the row's click is the
+                       mouse's way to the same place. It stops the click: otherwise a Ctrl-click, which the browser opens in a
+                       new tab, would also open the finding in this one. It stops Enter too, as the row's buttons do: Fluent's
+                       row takes Enter as a click on the row, so the finding would open twice, or Ctrl or Shift with Enter
+                       would open it in a new tab and move this one as well (decision 23). Each handler is empty and is there
+                       to carry the stopPropagation, the pairing Blazor documents, and neither prevents the browser's own
+                       following of the link. *@
+                    <a class="finding-link" href="@FindingAddress(context)" @onclick="@(() => { })" @onclick:stopPropagation="true"
+                       @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
+                        <FindingTypeIcon Type="@context.ScannerType" />
+                        <span class="finding-name">
+                            @name.Main
+                            @if (name.Detail is string detail)
+                            {
+                                <span class="finding-detail">@(" · ")@detail</span>
+                            }
+                        </span>
+                    </a>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Repository" Width="160px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="120px" Height="12px" />
+                }
+                else
+                {
+                    <div class="repository">
+                        <span class="name" id="@AnchorId(context, "repository")">@context.RepositoryName</span>
+                        <span class="project">@ProjectLine(context)</span>
+                    </div>
+                    @* Not through Fluent's tooltip service: the content changes with each row (Fluent's own advice) *@
+                    <FluentTooltip Anchor="@AnchorId(context, "repository")" UseTooltipService="false">Azure DevOps ID @context.AzureDevOpsId</FluentTooltip>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Location" Width="92px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="64px" Height="12px" />
+                }
+                else
+                {
+                    @* Cut from the left so the file name stays visible: the span reads right to left, which puts its ellipsis
+                       on the left, and the bdi inside keeps the text itself reading left to right (decision 19) *@
+                    <span class="location" id="@AnchorId(context, "location")"><bdi>@LocationOf(context)</bdi></span>
+                    <FluentTooltip Anchor="@AnchorId(context, "location")" UseTooltipService="false">@LocationOf(context)</FluentTooltip>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="First seen" Width="100px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="48px" Height="12px" />
+                }
+                else
+                {
+                    @* A date, with the year when it is not this year, by the injected clock (decision 20) *@
+                    <span class="time" id="@AnchorId(context, "first")">@ShortDate.Format(context.FirstSeenUtc, Clock.GetUtcNow().UtcDateTime)</span>
+                    <FluentTooltip Anchor="@AnchorId(context, "first")" UseTooltipService="false">@RelativeTime.Tooltip(context.FirstSeenUtc)</FluentTooltip>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Last seen" Width="96px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="48px" Height="12px" />
+                }
+                else
+                {
+                    @* Recomputed at each render, so each re-read moves the times on (decision 20) *@
+                    <span class="time" id="@AnchorId(context, "last")">@RelativeTime.Format(context.LastSeenUtc, Clock.GetUtcNow())</span>
+                    <FluentTooltip Anchor="@AnchorId(context, "last")" UseTooltipService="false">@RelativeTime.Tooltip(context.LastSeenUtc)</FluentTooltip>
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Status" Width="204px">
+                @if (IsSkeleton(context))
+                {
+                    <FluentSkeleton Shimmer="true" Width="64px" Height="14px" />
+                }
+                else
+                {
+                    <FindingStatusBadge State="@context.State" SuppressedUntilUtc="@context.SuppressedUntilUtc" />
+                }
+            </TemplateColumn>
+            <TemplateColumn Title="Actions" Width="140px">
+                <HeaderCellTitleTemplate>
+                    @* Named for screen readers only, as Findings.dc.html draws it: the buttons say what they do (decision 15) *@
+                    <span class="visually-hidden">Actions</span>
+                </HeaderCellTitleTemplate>
+                <ChildContent>
+                    @if (IsSkeleton(context))
+                    {
+                        <FluentSkeleton Shimmer="true" Width="96px" Height="12px" />
+                    }
+                    else if (context.State == FindingState.Open)
+                    {
+                        @* Outline, not accent: one primary action per view. On every Open row, an expired false positive among
+                           them, since it can be marked again (decision 9). Its click and its Enter stop there: the row it is in
+                           opens the finding's page, which opening the dialog must not also do (decision 22). Fluent's row takes
+                           Enter as a click on the row, and the button's StopPropagation stops only the click, so the key is
+                           stopped by the span around it, whose empty handler carries the stopPropagation, the pairing Blazor
+                           documents. *@
+                        <span @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
+                            <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" StopPropagation="true" OnClick="@(() => MarkFalsePositiveAsync(context))">Mark false positive</FluentButton>
+                        </span>
+                    }
+                    else
+                    {
+                        @* Reopen on every Suppressed and Resolved row, saved at once with no dialog (decisions 22 and 45). Stopped
+                           in the same way as the button above, and disabled while its own save runs, so a second click makes no
+                           second save, which would find the finding already Open and show the Changed bar after the person's own
+                           success (Issue 5 plan, Review Focus 4). *@
+                        <span @onkeydown="@(() => { })" @onkeydown:stopPropagation="true">
+                            <FluentButton Appearance="ButtonAppearance.Outline" Size="ButtonSize.Small" StopPropagation="true" Disabled="@_reopening.Contains(context.Id)" OnClick="@(() => ReopenAsync(context))">Reopen</FluentButton>
+                        </span>
+                    }
+                </ChildContent>
+            </TemplateColumn>
+        </FluentDataGrid>
+    </div>
+
+    @* Only when more than one page of findings matches (decision 29). In the page's own element, which its scoped styles reach. *@
+    @if (_page is not null && _page.MatchingCount > PageSize)
+    {
+        <div class="pager">
+            <FluentPaginator State="@_pagination" CurrentPageIndexChanged="@ShowPageAsync" />
+        </div>
+    }
+}
+
+@* The Mark false positive dialog the rows' buttons open, drawn whatever the page shows so it is there to open, and closed until
+   then (decision 39) *@
+<MarkFalsePositiveDialog @ref="_markDialog" />
+
+@code {
+    // A page view renders twice: prerendered on the server, then again when the browser's circuit connects. The first
+    // render reads and persists what it found under this key, and the second takes it, so a page view starts with one
+    // read, not two (Issue 5 design, decision 30; as Scan activity, Issue 4 design, decision 14).
+    internal const string PersistedStateKey = "Dashboard.Findings.Page";
+
+    // Findings a page, each page read on its own in SQL: the table only grows, so reading all of it every 10 seconds would get
+    // slower forever (decision 29)
+    internal const int PageSize = 50;
+
+    // While the page is open and connected it reads the current page again this often (decision 30)
+    internal static readonly TimeSpan ReReadInterval = TimeSpan.FromSeconds(10);
+
+    // How long the search box waits after the last key before it tells the page (decision 26): Fluent's own ImmediateDelay,
+    // kept by the browser
+    internal const int SearchDelayMilliseconds = 400;
+
+    // The most characters a search holds, whether typed or from the URL (decision 26)
+    private const int SearchMaxLength = 200;
+
+    public sealed record PersistedState(FindingPage? Page, IReadOnlyList<RepositoryOption>? Repositories, bool ReadFailed);
+
+    // What one read gives the page: the page of findings, the repository list read beside it, the filter it was read with, for
+    // the count and for choosing the empty state (decisions 28 and 32), and the index of the page it ended on, which is not the
+    // paginator's when the findings have shrunk by a page since the page was chosen (decision 30)
+    private sealed record FindingsRead(FindingPage Page, IReadOnlyList<RepositoryOption> Repositories, FindingFilter Filter, int PageIndex);
+
+    // The "All repositories" option's value: not a number, so it never names a repository
+    private const string AllRepositories = "";
+
+    // The severity chips' order, worst first, as the grid is; the URL and the query take them in the enum's order, which is
+    // the other way (decision 27)
+    private static readonly IReadOnlyList<Severity> SeverityChips = new[] { Severity.Critical, Severity.High, Severity.Medium, Severity.Low };
+
+    // The Type chips' order, the URL's and the query's: the enum's
+    private static readonly IReadOnlyList<ScannerType> AllTypes = Enum.GetValues<ScannerType>();
+
+    // The status buttons' order: Open, Suppressed and Resolved, then All, which is no state
+    private static readonly IReadOnlyList<FindingState?> StatusButtons = new FindingState?[] { FindingState.Open, FindingState.Suppressed, FindingState.Resolved, null };
+
+    // The six placeholder rows the grid draws while the first read runs (decision 31). Their Ids are below zero, which no
+    // Findings row's identity is, so each cell can tell a placeholder from a row read.
+    private static readonly IQueryable<FindingRow> SkeletonRows = Enumerable.Range(1, 6)
+        .Select(number => new FindingRow(-number, 0, Guid.Empty, string.Empty, string.Empty, Severity.Low, ScannerType.Secret, string.Empty, string.Empty, null, null, null, null, DateTime.MinValue, DateTime.MinValue, FindingState.Open, null))
+        .ToList()
+        .AsQueryable();
+
+    // The URL's filters (decision 27). The repository is read as a string and parsed by QueryValues: Blazor throws on a query
+    // value that will not parse as int?, and a hand-edited link must not break the page (Issue 5 plan, Review Focus 1). The
+    // status is read as a list too, since a link can repeat it, and the first known one wins (Issue 5 plan, Review Focus 1).
+    [SupplyParameterFromQuery(Name = "repo")]
+    public string? Repo { get; set; }
+
+    [SupplyParameterFromQuery(Name = "severity")]
+    public string[]? SeverityNames { get; set; }
+
+    [SupplyParameterFromQuery(Name = "type")]
+    public string[]? TypeNames { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    public string[]? StatusNames { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? Q { get; set; }
+
+    // The page's own filters: taken from the URL when it opens or the URL changes, and changed on the page, which writes them
+    // back to the URL. The repository is kept as the URL gave it, and left out of the read while the repository list does
+    // not have it. Replaced as a whole, so a filter is never half changed.
+    private FindingFilter _filter = FindingFilter.Default;
+
+    // What the search box holds, as it was typed: not the filter's Search, which is trimmed. Given back to the box as it is,
+    // the page would take the space off the end of "azure " when the person stopped typing, and the next letter would join
+    // the two words, since Fluent shows a value the page gives it that differs from the one the box holds.
+    private string? _searchText;
+
+    // The paginator's state is the page's, not the grid's: the page sets its total from each read and reads the page it
+    // moves to. Its CurrentPageIndex is the page number every read takes.
+    private readonly PaginationState _pagination = new PaginationState { ItemsPerPage = PageSize };
+
+    // Null until a read succeeds; kept, with the repository list read beside it, when a later read fails
+    private FindingPage? _page;
+    private IReadOnlyList<RepositoryOption>? _repositories;
+
+    // The ids of the repositories whose name and project another has too, worked out from the repository list each time it
+    // is set, not from the page of findings, so the rule holds when the other twin has no finding on the page (decision 18)
+    private IReadOnlySet<int> _twins = new HashSet<int>();
+
+    // The filter the rows shown were read with, for choosing the empty state (decision 32)
+    private FindingFilter _readFilter = FindingFilter.Default;
+
+    // How many saves of Mark false positive, Reopen or Undo found their finding changed since the last one that was saved: above
+    // zero shows the Changed bar, and numbers it (decisions 41 and 44)
+    private int _changedBars;
+
+    // The same for the saves of Reopen and Undo that failed, which show the Failed bar (decisions 44 and 46)
+    private int _failedBars;
+
+    // The findings whose Reopen is saving, each button disabled until its own save ends (Issue 5 plan, Review Focus 4)
+    private readonly HashSet<int> _reopening = new HashSet<int>();
+
+    // The toasts a save ends in, and Undo on two of them, which saves with its own token and so outlives the page (decision 47).
+    // Made first thing in OnInitializedAsync, as the reader is: it uses the services injected after the page is constructed.
+    private TriageToasts _toasts = null!;
+
+    // The page's one Mark false positive dialog, which each Open row's button opens for its own finding (decision 39)
+    private MarkFalsePositiveDialog _markDialog = null!;
+
+    // The read, the re-read every 10 seconds, whether the last read failed, and the token that stops them when the page
+    // closes. Its reads are numbered, so the rows of a filter no longer chosen never replace the newer filter's (Issue 4a
+    // design, decisions 1 to 5). Made first thing in OnInitializedAsync, which runs before the first render: its read uses
+    // the queries injected after the page is constructed.
+    private LiveReader<FindingsRead> _live = null!;
+    private PersistingComponentStateSubscription _persisting;
+
+    // Writes the filters to the URL and knows the page's own writes when they come back, so a filter click made before the
+    // last one's write came back is never lost (Issue 4a design, decision 9). Made first thing in OnInitializedAsync, as the
+    // reader is: it uses the NavigationManager injected after the page is constructed.
+    private FilterAddress _address = null!;
+
+    // Disabled until a read succeeds: while the first read runs (FindingsLoading.dc.html), and while it has failed, when there
+    // are no repositories to choose from. Enabled with no findings at all (decision 32).
+    private bool FiltersDisabled
+    {
+        get
+        {
+            return _page is null;
+        }
+    }
+
+    // The value of the option the select shows: the repository's, or "All repositories" for none or one not in the list
+    private string RepositoryValue
+    {
+        get
+        {
+            return KnownRepositoryId(_repositories) is int id ? OptionValue(id) : AllRepositories;
+        }
+    }
+
+    // Whether the page says "No open findings": nothing matches, and either there are no findings at all or the filters are
+    // the defaults, so nothing is open and nothing was narrowed (decision 32). Judged by the filter the rows were read with,
+    // which is not the page's own while a read is still on its way.
+    private bool ShowsNoOpenFindings
+    {
+        get
+        {
+            return _page is not null && _page.MatchingCount == 0 && (_page.TotalCount == 0 || Same(_readFilter, FindingFilter.Default));
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _address = new FilterAddress(Navigation);
+        _toasts = new TriageToasts(Notifications, Triage, AfterUndoAsync);
+
+        // Where the person is as the page opens, which the finding's page goes back to (Issue 5 design, decision 35). Before
+        // the first read, which can take a while, so a person who leaves in that time is still remembered.
+        ListAddress.Remember(Navigation.ToBaseRelativePath(Navigation.Uri));
+
+        // One Error line when reading starts failing and one Information line when it reads again, not one every 10 seconds
+        // (decision 33). Logged by the page, so the lines keep its logger category (Issue 4a design, decision 3).
+        _live = new LiveReader<FindingsRead>(
+            ReadPageAsync,
+            read => SetPageAsync(read.Page, read.Repositories, read.Filter, read.PageIndex),
+            exception => Logger.LogError(exception, "Could not read the scan database for the Findings page"),
+            () => Logger.LogInformation("The Findings page can read the scan database again"));
+        _persisting = ApplicationState.RegisterOnPersisting(PersistAsync);
+
+        // The URL's filters first, so the first read, here or in prerendering, is the filtered one (decision 27)
+        _filter = FilterFromUrl();
+        _searchText = _filter.Search;
+
+        // A state from a read that had not finished says nothing, so the page reads for itself. A failure passed over from
+        // prerendering is shown, already logged, and the timer tries again (decision 33). Prerendering read the same URL, so
+        // the restored page was read with these filters.
+        if (ApplicationState.TryTakeFromJson<PersistedState>(PersistedStateKey, out PersistedState? restored)
+            && restored is not null
+            && (restored.Page is not null || restored.ReadFailed))
+        {
+            _live.Restore(restored.ReadFailed);
+            if (restored.Page is not null)
+            {
+                IReadOnlyList<RepositoryOption> repositories = restored.Repositories ?? Array.Empty<RepositoryOption>();
+                await SetPageAsync(restored.Page, repositories, FilterFor(repositories), _pagination.CurrentPageIndex);
+            }
+
+            return;
+        }
+
+        // Cancelled when the page closes, as each re-read is, so a page closed mid-read stops its query
+        await _live.ReadAsync();
+    }
+
+    // Blazor sets the query parameters on the first render and again on each navigation to this page: a link, the nav item
+    // clicked while filtered, Clear filters, or the page's own write to the URL. The page's own write coming back is ignored
+    // first, whatever the page's filters are by then: with clicks faster than the server answers, it can hold an earlier
+    // click's filters, which would overwrite a later click's (Issue 4a design, decision 9). Otherwise the URL's filters are
+    // taken, and read, only when they differ from the page's own: a link's, and after a link each of the page's writes still
+    // on its way, which the browser applied after the link (decision 9), while an echo the page no longer remembers that
+    // comes back equal is not read twice (Issue 4 plan, Review Focus 2). Compared by content: a filter's severities and types
+    // are lists.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_address.IsOwnEcho())
+        {
+            return;
+        }
+
+        // Not the page's own write, so a link, the nav item or Clear filters: this is where the person is now, whatever the
+        // page wrote before, and the address the finding's page goes back to (Issue 5 design, decision 35)
+        ListAddress.Remember(Navigation.ToBaseRelativePath(Navigation.Uri));
+
+        FindingFilter fromUrl = FilterFromUrl();
+        if (Same(fromUrl, _filter))
+        {
+            return;
+        }
+
+        // The box shows the link's search, unless it already holds text that means the same, which the person may still be
+        // typing
+        if (!string.Equals(ParseSearch(_searchText), fromUrl.Search, StringComparison.Ordinal))
+        {
+            _searchText = fromUrl.Search;
+        }
+
+        await ChangeFiltersAsync(fromUrl, writeUrl: false);
+    }
+
+    // Only an interactive render gets here, never prerendering, so the timer runs only while the page is connected. It runs
+    // whether or not the first read succeeded (decisions 30 and 33).
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Each re-read, good or failed, draws the page
+            _live.Start(Clock, ReReadInterval, work => InvokeAsync(work), StateHasChanged);
+        }
+    }
+
+    // The filters the URL holds, each read by the rules that keep a hand-edited link from breaking the page: an Id as digits
+    // only, names by name ignoring case and never by number, and what is not a value ignored (decision 27)
+    private FindingFilter FilterFromUrl()
+    {
+        return new FindingFilter(
+            QueryValues.ParseId(Repo),
+            QueryValues.ParseNames<Severity>(SeverityNames),
+            QueryValues.ParseNames<ScannerType>(TypeNames),
+            ParseStatus(StatusNames),
+            ParseSearch(Q));
+    }
+
+    // The first status in URL order that is a name the page knows, ignoring case; "All" is no state. A link can repeat the
+    // key, and none known means Open, the default (decision 27; Issue 5 plan, Review Focus 1).
+    private static FindingState? ParseStatus(string[]? names)
+    {
+        foreach (string name in names ?? Array.Empty<string>())
+        {
+            if (string.Equals(name, "All", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            IReadOnlyList<FindingState> known = QueryValues.ParseNames<FindingState>(new[] { name });
+            if (known.Count > 0)
+            {
+                return known[0];
+            }
+        }
+
+        return FindingState.Open;
+    }
+
+    // The search as the page holds it: trimmed, none when empty, and at most 200 characters, cut from the end, as the box's own
+    // limit would have (decision 26). Never through the middle of an emoji, whose two halves are no text and
+    // would fail when the page writes the filters back to the address.
+    private static string? ParseSearch(string? text)
+    {
+        string search = (text ?? string.Empty).Trim();
+        if (search.Length > SearchMaxLength)
+        {
+            search = search[..(char.IsHighSurrogate(search[SearchMaxLength - 1]) ? SearchMaxLength - 1 : SearchMaxLength)];
+        }
+
+        return search.Length == 0 ? null : search;
+    }
+
+    // Two filters by their members and the contents of their lists, never with ==: a record compares a list by reference
+    private static bool Same(FindingFilter left, FindingFilter right)
+    {
+        return left.RepositoryId == right.RepositoryId
+            && left.Severities.SequenceEqual(right.Severities)
+            && left.Types.SequenceEqual(right.Types)
+            && left.State == right.State
+            && string.Equals(left.Search, right.Search, StringComparison.Ordinal);
+    }
+
+    // A repository chosen in the select: "All repositories" or any value that is not a number is no repository
+    private Task SelectRepositoryAsync(string? value)
+    {
+        return ChangeFiltersAsync(Current() with { RepositoryId = QueryValues.ParseId(value) }, writeUrl: true);
+    }
+
+    // A chip pressed or pressed again; the list stays in the enum's order whichever was pressed first (decision 27)
+    private Task ToggleSeverityAsync(Severity severity)
+    {
+        IReadOnlyList<Severity> severities = Enum.GetValues<Severity>()
+            .Where(candidate => candidate == severity ? !_filter.Severities.Contains(candidate) : _filter.Severities.Contains(candidate))
+            .ToList();
+        return ChangeFiltersAsync(Current() with { Severities = severities }, writeUrl: true);
+    }
+
+    private Task ToggleTypeAsync(ScannerType type)
+    {
+        IReadOnlyList<ScannerType> types = AllTypes
+            .Where(candidate => candidate == type ? !_filter.Types.Contains(candidate) : _filter.Types.Contains(candidate))
+            .ToList();
+        return ChangeFiltersAsync(Current() with { Types = types }, writeUrl: true);
+    }
+
+    // A status button pressed. Pressing the one already pressed changes nothing, so nothing is read and nothing written; the
+    // button the click flipped is set back from the filter by the render that follows.
+    private Task SelectStatusAsync(FindingState? status)
+    {
+        return status == _filter.State ? Task.CompletedTask : ChangeFiltersAsync(Current() with { State = status }, writeUrl: true);
+    }
+
+    // The search the person typed, once they stopped for 400 ms. The same text, or the same after trimming, changes nothing.
+    private Task SearchAsync(string? text)
+    {
+        _searchText = text;
+        string? search = ParseSearch(text);
+        return string.Equals(search, _filter.Search, StringComparison.Ordinal) ? Task.CompletedTask : ChangeFiltersAsync(Current() with { Search = search }, writeUrl: true);
+    }
+
+    // The page's filters with a repository from the URL that the list does not have taken out, so the URL written holds only
+    // filters the page used
+    private FindingFilter Current()
+    {
+        return _filter with { RepositoryId = KnownRepositoryId(_repositories) };
+    }
+
+    // A filter changed, on the page or by the URL: back to the first page, since the old page number means nothing for other
+    // findings, and read at once (decisions 27 and 29)
+    private async Task ChangeFiltersAsync(FindingFilter filter, bool writeUrl)
+    {
+        _filter = filter;
+        await _pagination.SetCurrentPageIndexAsync(0);
+
+        if (writeUrl)
+        {
+            // After the filters are set, so an echo the page no longer remembers still finds them equal (Issue 4 plan, Review
+            // Focus 2). In place of the last history entry, so Back leaves the page rather than undoing filters one by one
+            // (decision 27); and not at all when the browser is already on its way to this address (Issue 4a design,
+            // decision 9).
+            Dictionary<string, object?> query = QueryFor(filter);
+            _address.Write(query);
+
+            // The address just written, which the browser ends on and which Navigation.Uri does not hold until it answers, so
+            // it is worked out the way FilterAddress worked it out; relative to the base, as the finding's page keeps it. Also
+            // when the write was skipped as the browser's own destination: it is the same address then.
+            ListAddress.Remember(Navigation.ToBaseRelativePath(Navigation.GetUriWithQueryParameters(query)));
+        }
+
+        await _live.ReadAsync();
+    }
+
+    // The paginator has already moved its state to the page chosen, which the read takes the page number from
+    private Task ShowPageAsync(int pageIndex)
+    {
+        return _live.ReadAsync();
+    }
+
+    // The current page, with the current filters, and the repository list (decision 30). The reader gives it the token
+    // cancelled when the page closes.
+    private async Task<FindingsRead> ReadPageAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<RepositoryOption> repositories = await Queries.ListRepositoriesAsync(cancellationToken);
+        FindingFilter filter = FilterFor(repositories);
+        int pageIndex = _pagination.CurrentPageIndex;
+        FindingPage page = await Queries.ListAsync(filter, pageIndex * PageSize, PageSize, cancellationToken);
+
+        // Fewer findings match than a page back, since a scan resolved some or the filter's findings moved on: the page asked for
+        // is past the last, and comes back with no rows although some match. Fluent's paginator moves its own index to the last
+        // page when the total falls, but nothing reads that page, so the grid would stand empty until the next re-read. The
+        // same read goes on to the last page instead. Once only: a page read there that is still empty is a race with the next
+        // scan, which the next re-read settles. The index is handed back with the answer rather than set here, since an answer
+        // overtaken by a newer read is dropped, and must not move the paginator under the newer read (decision 30).
+        if (page.Rows.Count == 0 && page.MatchingCount > 0)
+        {
+            int lastPageIndex = (page.MatchingCount - 1) / PageSize;
+            if (pageIndex > lastPageIndex)
+            {
+                pageIndex = lastPageIndex;
+                page = await Queries.ListAsync(filter, pageIndex * PageSize, PageSize, cancellationToken);
+            }
+        }
+
+        return new FindingsRead(page, repositories, filter, pageIndex);
+    }
+
+    // Every place the rows change goes through here, the read and the state restored from prerendering, so the twins always
+    // match the repository list and the paginator always knows how many findings match
+    private async Task SetPageAsync(FindingPage page, IReadOnlyList<RepositoryOption> repositories, FindingFilter filter, int pageIndex)
+    {
+        _page = page;
+        _repositories = repositories;
+        _twins = RepositoryLabel.Twins(repositories.Select(repository => (repository.Id, repository.Name, repository.ProjectName)));
+        _readFilter = filter;
+
+        // The page the rows are of, which the read moved back when the one chosen was gone. Before the total, so the paginator
+        // never shows a page the rows are not.
+        if (pageIndex != _pagination.CurrentPageIndex)
+        {
+            await _pagination.SetCurrentPageIndexAsync(pageIndex);
+        }
+
+        await _pagination.SetTotalItemCountAsync(page.MatchingCount);
+    }
+
+    // The filter a read sends: the page's repository only when the repository list has it, so a repository Id that is not
+    // known is ignored and every finding read (decision 27)
+    private FindingFilter FilterFor(IReadOnlyList<RepositoryOption> repositories)
+    {
+        return _filter with { RepositoryId = KnownRepositoryId(repositories) };
+    }
+
+    private int? KnownRepositoryId(IReadOnlyList<RepositoryOption>? repositories)
+    {
+        return _filter.RepositoryId is int id && repositories is not null && repositories.Any(repository => repository.Id == id) ? id : null;
+    }
+
+    // /findings?repo={Repositories.Id}&severity={name}&type={name}&status={name}&q={text}, severities and types in the enum's
+    // order; a filter at its default leaves its key out: Open leaves no status, and no search no q (decision 27)
+    private static Dictionary<string, object?> QueryFor(FindingFilter filter)
+    {
+        return new Dictionary<string, object?>
+        {
+            ["repo"] = filter.RepositoryId,
+            ["severity"] = QueryValues.Names(filter.Severities),
+            ["type"] = QueryValues.Names(filter.Types),
+            ["status"] = filter.State switch
+            {
+                FindingState.Open => null,
+                FindingState state => state.ToString(),
+                _ => "All"
+            },
+            ["q"] = filter.Search
+        };
+    }
+
+    // Beside the filters: "41 findings", or "25 findings, filtered from 41" whenever fewer match than exist, the total counting
+    // every state; while the first read runs, says so; nothing when it failed, since there is nothing to count (decision 28)
+    private string? CountText()
+    {
+        if (_page is null)
+        {
+            return _live.Failed ? null : "Reading the scan database";
+        }
+
+        string count = string.Create(CultureInfo.InvariantCulture, $"{_page.MatchingCount} {(_page.MatchingCount == 1 ? "finding" : "findings")}");
+        return _page.MatchingCount < _page.TotalCount
+            ? string.Create(CultureInfo.InvariantCulture, $"{count}, filtered from {_page.TotalCount}")
+            : count;
+    }
+
+    // "7 scanned repositories", or "1 scanned repository" for one (decision 32)
+    private string RepositoryCountText()
+    {
+        int count = _repositories?.Count ?? 0;
+        return string.Create(CultureInfo.InvariantCulture, $"{count} scanned {(count == 1 ? "repository" : "repositories")}");
+    }
+
+    // A click on a row opens its finding (decision 23). A placeholder row of the loading grid is no finding, and a row the
+    // grid draws for something that is not one, such as its header, has no item.
+    private void OpenFinding(FluentDataGridRow<FindingRow> row)
+    {
+        if (row.Item is null || IsSkeleton(row.Item))
+        {
+            return;
+        }
+
+        Navigation.NavigateTo(FindingAddress(row.Item));
+    }
+
+    // An Open row's button: the dialog for its finding, named as the row names it, its repository and project line as its
+    // Repository cell has them (decisions 18, 22 and 39). The dialog saves by itself; the page shows what came of it.
+    private async Task MarkFalsePositiveAsync(FindingRow row)
+    {
+        FindingName name = NameOf(row);
+        TriageOutcome? outcome = await _markDialog.ShowAsync(row.Id, $"{name} · {row.RepositoryName} · {ProjectLine(row)}");
+
+        // Cancelled, which saved nothing; or the page closed while the dialog was open, and has nothing to show it on
+        if (outcome is null || _live.Stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await ShowOutcomeAsync(outcome.Value, () => _toasts.MarkedFalsePositive(row.Id, name.ToString()));
+    }
+
+    // A Suppressed or Resolved row's button: reopens the finding at once, from the state the row shows, with no dialog. The
+    // save takes the page's own token, so a page closed mid-save cancels it and rolls it back, which is not a failed save
+    // (decisions 43, 45 and 46).
+    private async Task ReopenAsync(FindingRow row)
+    {
+        // Disabled while it saves; a click that slips in before the render saves nothing more (Issue 5 plan, Review Focus 4)
+        if (!_reopening.Add(row.Id))
+        {
+            return;
+        }
+
+        // Disabled until the save and the read that follows it have ended, so a button is never enabled beside the state it was
+        // clicked in
+        try
+        {
+            FindingName name = NameOf(row);
+            TriageOutcome outcome;
+            try
+            {
+                outcome = await Triage.ReopenAsync(row.Id, row.State, _live.Stopping);
+            }
+            catch (OperationCanceledException) when (_live.Stopping.IsCancellationRequested)
+            {
+                // The page closed while it saved: the save was cancelled, and there is nothing to show it on
+                return;
+            }
+
+            // The page closed just as the save ended
+            if (_live.Stopping.IsCancellationRequested)
+            {
+                return;
+            }
+
+            await ShowOutcomeAsync(outcome, () => _toasts.Reopened(name.ToString()));
+        }
+        finally
+        {
+            _reopening.Remove(row.Id);
+        }
+    }
+
+    // What the person is told of a save, whichever action made it: Saved gives the toast and takes the bars away, since they no
+    // longer say what happened last; Changed gives the Changed bar; Failed gives the Failed bar, and reads nothing, since
+    // nothing changed. Saved and Changed read at once, not at the next 10-second re-read, so the row shows its state now: the
+    // new one when saved, the latest when it had changed (decisions 41, 44 and 46).
+    private async Task ShowOutcomeAsync(TriageOutcome outcome, Action showToast)
+    {
+        switch (outcome)
+        {
+            case TriageOutcome.Saved:
+                _changedBars = 0;
+                _failedBars = 0;
+
+                // Shown and not waited for: Fluent's toast completes only when it closes, as TriageToasts says
+                showToast();
+                break;
+            case TriageOutcome.Changed:
+                _changedBars++;
+                _failedBars = 0;
+                break;
+            default:
+                _failedBars++;
+                _changedBars = 0;
+                return;
+        }
+
+        await _live.ReadAsync();
+    }
+
+    // What Undo shows, told once its save has ended, answering whether the page showed it. The toast outlives the page, so Undo
+    // has saved whether the page is still open or not, and draws only while it is: a closed page has no bar to show and nothing
+    // to read, and touching it would only fail (decision 47; Issue 5 plan, Review Focus 5). A page that did not show it leaves
+    // it to TriageToasts, which tells a Changed or Failed Undo in a toast of its own (decision 47). Undo is Fluent's callback,
+    // not an event of this page, so what it draws goes through the page's own dispatcher, and the page is checked again there,
+    // since it may have closed since.
+    private async Task<bool> AfterUndoAsync(int findingId, TriageOutcome outcome)
+    {
+        if (_live.Stopping.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        bool shown = false;
+        await InvokeAsync(async () =>
+        {
+            if (_live.Stopping.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // No toast of its own: the row changes in place, and the toast that held Undo closes as it ends
+            await ShowOutcomeAsync(outcome, () => { });
+
+            // Closed while it read the row again: the bar was never drawn
+            if (_live.Stopping.IsCancellationRequested)
+            {
+                return;
+            }
+
+            StateHasChanged();
+            shown = true;
+        });
+
+        return shown;
+    }
+
+    // The Changed bar's @key: a new one for each change, so a bar dismissed is not the one shown for the next
+    private string ChangedBarKey()
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"changed-{_changedBars}");
+    }
+
+    // The Failed bar's, in the same way
+    private string FailedBarKey()
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"failed-{_failedBars}");
+    }
+
+    // A placeholder row of the loading grid, which draws a skeleton in each cell (decision 31)
+    private static bool IsSkeleton(FindingRow row)
+    {
+        return row.Id < 0;
+    }
+
+    private static string FindingAddress(FindingRow row)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"/findings/{row.Id}");
+    }
+
+    // The rule's title, or for a package finding the package, its version and what is wrong with it (decision 14)
+    private static FindingName NameOf(FindingRow row)
+    {
+        return FindingNames.For(row.ScannerType, row.RuleId, row.PackageName, row.PackageVersion, row.AdvisoryUrl);
+    }
+
+    // "{path}:{line}", or the path alone for a finding with no line (decision 19)
+    private static string LocationOf(FindingRow row)
+    {
+        return row.LineNumber is int line ? string.Create(CultureInfo.InvariantCulture, $"{row.FilePath}:{line}") : row.FilePath;
+    }
+
+    private static string StatusLabel(FindingState? status)
+    {
+        return status is FindingState state ? state.ToString() : "All";
+    }
+
+    private static string OptionValue(int repositoryId)
+    {
+        return repositoryId.ToString(CultureInfo.InvariantCulture);
+    }
+
+    // "{name} · {project line}", the project line as the Repository cell has it (decision 25)
+    private string OptionLabel(RepositoryOption option)
+    {
+        return $"{option.Name} · {RepositoryLabel.ProjectLine(option.ProjectName, option.AzureDevOpsId, _twins.Contains(option.Id))}";
+    }
+
+    // The project under the name, and the start of the Azure DevOps ID when another repository has the same name and project
+    // (decision 18)
+    private string ProjectLine(FindingRow row)
+    {
+        return RepositoryLabel.ProjectLine(row.ProjectName, row.AzureDevOpsId, _twins.Contains(row.RepositoryId));
+    }
+
+    // A tooltip's anchor: unique per row and cell
+    private static string AnchorId(FindingRow row, string cell)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"finding-{row.Id}-{cell}");
+    }
+
+    // A chip's dot class, the names SeverityBadge gives its badges, coloured in Findings.razor.css from the same tokens
+    // (decision 25)
+    private static string SeverityClass(Severity severity)
+    {
+        return "severity-" + severity.ToString().ToLowerInvariant();
+    }
+
+    private Task PersistAsync()
+    {
+        ApplicationState.PersistAsJson(PersistedStateKey, new PersistedState(_page, _repositories, _live.Failed));
+        return Task.CompletedTask;
+    }
+
+    // The timer stops with the page, and a read still running is cancelled and shows nothing (decision 30)
+    public void Dispose()
+    {
+        _live.Dispose();
+        _persisting.Dispose();
+    }
+}

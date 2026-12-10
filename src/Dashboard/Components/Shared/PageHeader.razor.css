@@ -1,0 +1,36 @@
+/* Title 24/32 semibold, subtitle 14/20 muted, then the toolbar (Issue 2 design, decision 15), from Fluent's tokens only */
+.page-header {
+    margin-bottom: var(--spacingVerticalXL);
+}
+
+h1 {
+    margin: 0;
+    font-size: var(--fontSizeBase600);
+    line-height: var(--lineHeightBase600);
+    font-weight: var(--fontWeightSemibold);
+    color: var(--colorNeutralForeground1);
+}
+
+.subtitle {
+    margin: var(--spacingVerticalXS) 0 0;
+    font-size: var(--fontSizeBase300);
+    line-height: var(--lineHeightBase300);
+    color: var(--colorNeutralForeground3);
+}
+
+/* Filters on the left and the one primary action on the right; wraps at 1024 px as the brief asks */
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalM);
+    margin-top: var(--spacingVerticalL);
+}
+
+.toolbar-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+}

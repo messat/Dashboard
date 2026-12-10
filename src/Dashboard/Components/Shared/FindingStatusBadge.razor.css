@@ -1,0 +1,26 @@
+/* The finding status badge (Issue 5 design, decision 21), from Fluent's tokens and tokens.css only. The wrapper is
+   FindingStatusBadge's own element, so the scope reaches it and ::deep reaches the badge inside. */
+.finding-status {
+    display: inline-flex;
+}
+
+/* Open: an outline in Fluent's neutrals, so the open rows, which are most of them, are the quietest */
+.finding-status ::deep fluent-badge.finding-open {
+    background-color: transparent;
+    border: 1px solid var(--colorNeutralStrokeAccessible);
+    color: var(--colorNeutralForeground2);
+}
+
+/* Suppressed: neutral and filled, with its date when it has one (Tokens.dc.html) */
+.finding-status ::deep fluent-badge.finding-suppressed {
+    background-color: var(--colorNeutralBackground1Selected);
+    border-color: var(--colorNeutralBackground1Selected);
+    color: var(--colorNeutralForeground2);
+}
+
+/* Resolved: Issue 2's green */
+.finding-status ::deep fluent-badge.finding-resolved {
+    background-color: var(--dash-status-resolved);
+    border-color: var(--dash-status-resolved);
+    color: var(--dash-status-resolved-text);
+}

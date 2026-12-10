@@ -1,0 +1,37 @@
+@inherits LayoutComponentBase
+
+@* Blacklight's light theme, applied once the browser is connected (Issue 2 design, decision 5) *@
+<BrandTheme />
+
+@* The shell from Shell.dc.html (Issue 2 design, decision 11). At 1024 px or narrower Fluent switches to its mobile
+   layout and the nav moves into the drawer the header's hamburger opens (decision 3). Fluent's header and footer come
+   padded, in its own heights, and the header on the accent; the shell's header and footer draw their own fills, and
+   the nav is white with a divider as Shell.dc.html has it (decisions 12 to 14). *@
+<FluentLayout MobileBreakdownWidth="1024">
+    <FluentLayoutItem Area="LayoutArea.Header" Height="48px" Style="padding: 0; background: none;">
+        <AppHeader />
+    </FluentLayoutItem>
+
+    <FluentLayoutItem Area="LayoutArea.Navigation" Width="240px" Style="background: var(--colorNeutralBackground1); border-right: 1px solid var(--colorNeutralStroke2);">
+        <AppNav />
+    </FluentLayoutItem>
+
+    <FluentLayoutItem Area="LayoutArea.Content">
+        <div class="page">
+            @Body
+        </div>
+    </FluentLayoutItem>
+
+    <FluentLayoutItem Area="LayoutArea.Footer" Height="32px" Style="padding: 0; background: none;">
+        <StatusFooter />
+    </FluentLayoutItem>
+</FluentLayout>
+
+@* Hosts the services Fluent's dialogs, tooltips and message bars need; last, as Fluent's README says *@
+<FluentProviders />
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>

@@ -1,0 +1,81 @@
+@using System.Collections.Generic
+@using System.Globalization
+@using System.Linq
+@using Dashboard.Data
+
+@* Main.dc.html's Needs attention list (Issue 6 design, decisions 24 to 26): one line per repository per reason, each one plain
+   link with no click handler, so Enter follows it once and a middle click opens a new tab (Issue 6 plan, Review Focus 5). Null
+   while the first read runs: the heading stays, with three shimmering lines (decision 30). *@
+<section class="attention-card" aria-label="Needs attention">
+    <div class="titles">
+        <h2>Needs attention</h2>
+        <p class="caption">Failed scans, repositories not scanned for 7 days or more, and anything Critical. Each line opens the scans or findings behind it.</p>
+    </div>
+
+    @if (Lines is null)
+    {
+        <div class="lines" aria-hidden="true">
+            @for (int line = 0; line < LoadingLines; line++)
+            {
+                <div class="line">
+                    <FluentSkeleton Shimmer="true" Width="72px" Height="14px" />
+                    <FluentSkeleton Shimmer="true" Width="180px" Height="12px" />
+                    <FluentSkeleton Shimmer="true" Width="320px" Height="12px" />
+                </div>
+            }
+        </div>
+    }
+    else if (Lines.Count == 0)
+    {
+        @* The mockup has no empty list; this says so rather than leave a heading over nothing (decision 26) *@
+        <p class="nothing">Nothing needs attention: no failed scans, every repository scanned in the last 7 days, and nothing Critical open.</p>
+    }
+    else
+    {
+        <div class="lines">
+            @* foreach, not for: each line's content runs later, and must see its own line, not the loop's last *@
+            @foreach ((AttentionLine line, int index) in Lines.Select((line, index) => (line, index)))
+            {
+                <a class="line" href="@line.Href">
+                    <span class="badge">
+                        @switch (line.Reason)
+                        {
+                            case AttentionReason.Failed:
+                                <ScanStatusBadge Status="ScanRunStatus.Failed" />
+                                break;
+                            case AttentionReason.Stale:
+                                @* Neutral, as Main.dc.html draws it: not a status the scanner wrote, but how old its last run is *@
+                                <FluentBadge Class="stale">Stale</FluentBadge>
+                                break;
+                            default:
+                                <SeverityBadge Severity="Severity.Critical" />
+                                break;
+                        }
+                    </span>
+                    <span class="repository"><span class="name">@line.Name</span><span class="project">@(" · " + line.ProjectLine)</span></span>
+                    <span class="text" id="@TextId(index)">@line.Text</span>
+                    <PlainIcon Value="@(new Icons.Regular.Size16.ChevronRight())" />
+                    @if (line.TimeUtc is DateTime time)
+                    {
+                        @* The UTC time behind "7 h ago" and "9 days", as every time in the dashboard has (the brief) *@
+                        <FluentTooltip Anchor="@TextId(index)" UseTooltipService="false">@RelativeTime.Tooltip(time)</FluentTooltip>
+                    }
+                </a>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    // HomeLoading.dc.html draws three
+    private const int LoadingLines = 3;
+
+    [Parameter]
+    public IReadOnlyList<AttentionLine>? Lines { get; set; }
+
+    // A tooltip's anchor: unique among the lines
+    private static string TextId(int index)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"attention-{index}-text");
+    }
+}

@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Findings, populated</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#9D2F84}a:hover{color:#771F62}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #FAFAFA; color: #242424; font-family: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="height: 48px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 8px; background: #FFFFFF; border-bottom: 1px solid #E0E0E0; position: relative">
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Collapse navigation" aria-expanded="true" style="width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #424242; cursor: pointer; display: inline-flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #242424"><span style="width: 24px; height: 24px; border-radius: 4px; background: {{accent}}; display: inline-flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 13.5 3.5v4c0 3.2-2.3 5.6-5.5 7-3.2-1.4-5.5-3.8-5.5-7v-4z"/><path d="m5.5 8 1.8 1.8L10.8 6"/></svg></span><span style="font-weight: 600; font-size: 16px">Code Repo Analysis</span></a>
+</div>
+<a href="Main.dc.html" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center"><img src="blacklight-logo.png" alt="Blacklight Software" style="height: 30px; width: auto; display: block"></a>
+<div style="width: 32px; height: 32px; border-radius: 16px" aria-hidden="true"></div>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1 0 auto">
+<nav aria-label="Main" style="flex: 0 0 240px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #E0E0E0; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px">
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 7.5 8 2.5l6 5V14H9.5v-4h-3v4H2z"/></svg>Home</a>
+<a href="Repositories.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="8" cy="3.5" rx="5.5" ry="2"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9"/><path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/></svg>Repositories</a>
+<a href="Findings.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; background: #EBEBEB; color: {{accent}}; text-decoration: none; font-weight: 600; box-shadow: inset 3px 0 0 {{accent}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 13.5 3.5v4c0 3.2-2.3 5.6-5.5 7-3.2-1.4-5.5-3.8-5.5-7v-4z"/><path d="M8 5v3.5M8 11h.01"/></svg>Findings</a>
+<a href="ScanActivity.dc.html" style="display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 4px; color: #242424; text-decoration: none"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.5 2.5v2.5H5"/><path d="M8 5v3.5l2 1.5"/></svg>Scan activity</a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 16px">
+
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 600">Findings</h1>
+<p style="margin: 0; color: #616161">Triage what the scanner found. Filters live in the URL, so any view here can be shared as a link.</p>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<label for="f-repo" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Repository</label>
+<span style="display: inline-flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 8px 0 10px; width: 200px; background: #FFFFFF; border: 1px solid #D1D1D1; border-bottom-color: #616161; border-radius: 4px; gap: 8px"><select id="f-repo" style="flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: #242424; appearance: none"><option>All repositories</option><option>victim-repo · Lumina</option><option>victim-repo · Sandbox</option><option>Lumina.Api</option><option>Lumina.Web</option><option>Enqueuer</option><option>RepoScanner</option><option>Dashboard</option></select><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></span>
+
+<div role="group" aria-label="Severity" style="display: inline-flex; gap: 4px">
+<button type="button" aria-pressed="false" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 16px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; cursor: pointer"><span style="width: 10px; height: 10px; border-radius: 50%; background: #962040"></span>Critical</button>
+<button type="button" aria-pressed="false" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 16px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; cursor: pointer"><span style="width: 10px; height: 10px; border-radius: 50%; background: #C74E0A"></span>High</button>
+<button type="button" aria-pressed="false" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 16px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; cursor: pointer"><span style="width: 10px; height: 10px; border-radius: 50%; background: #EAA300"></span>Medium</button>
+<button type="button" aria-pressed="false" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 16px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; cursor: pointer"><span style="width: 10px; height: 10px; border-radius: 50%; background: #4A6B80"></span>Low</button>
+</div>
+
+<label for="f-type" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Type</label>
+<span style="display: inline-flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 8px 0 10px; width: 150px; background: #FFFFFF; border: 1px solid #D1D1D1; border-bottom-color: #616161; border-radius: 4px; gap: 8px"><select id="f-type" multiple size="1" style="flex: 1 1 auto; min-width: 0; height: 20px; border: 0; outline: 0; background: transparent; font: inherit; color: #242424; appearance: none; overflow: hidden"><option>All types</option><option>Secret</option><option>Package</option><option>Code pattern</option></select><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></span>
+
+<div role="group" aria-label="Status" style="display: inline-flex; height: 32px; box-sizing: border-box; border: 1px solid #D1D1D1; border-radius: 4px; background: #FFFFFF; overflow: hidden">
+<button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; border: 0; background: #EBEBEB; color: #242424; font: inherit; font-weight: 600; cursor: pointer; box-shadow: inset 0 -2px 0 {{accent}}">Open</button>
+<button type="button" aria-pressed="false" style="height: 30px; padding: 0 12px; border: 0; border-left: 1px solid #E0E0E0; background: transparent; color: #242424; font: inherit; cursor: pointer">Suppressed</button>
+<button type="button" aria-pressed="false" style="height: 30px; padding: 0 12px; border: 0; border-left: 1px solid #E0E0E0; background: transparent; color: #242424; font: inherit; cursor: pointer">Resolved</button>
+<button type="button" aria-pressed="false" style="height: 30px; padding: 0 12px; border: 0; border-left: 1px solid #E0E0E0; background: transparent; color: #242424; font: inherit; cursor: pointer">All</button>
+</div>
+
+<div style="display: flex; align-items: center; gap: 8px; height: 32px; width: 260px; max-width: 100%; box-sizing: border-box; padding: 0 10px; background: #FFFFFF; border: 1px solid #D1D1D1; border-bottom-color: #616161; border-radius: 4px; position: relative">
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>
+<label for="f-search" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search file path or rule name</label>
+<input id="f-search" type="search" placeholder="Search file path or rule name" style="flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: #242424">
+</div>
+
+<a href="Findings.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 8px; font-size: 13px">Clear filters</a>
+</div>
+
+<p style="margin: 0; font-size: 12px; line-height: 16px; color: #616161">25 findings, filtered from 41</p>
+
+<div style="background: #FFFFFF; border: 1px solid #E0E0E0; border-radius: 4px; overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; min-width: 1100px">
+<thead>
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0; color: #424242; text-align: left">
+<th scope="col" aria-sort="descending" style="padding: 0 12px; font-weight: 600; width: 96px"><span style="display: inline-flex; align-items: center; gap: 6px">Severity<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4"/></svg></span></th>
+<th scope="col" style="padding: 0 12px; font-weight: 600">Finding</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600; width: 130px">Repository</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600; width: 280px">Location</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600; width: 84px">First seen</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600; width: 84px">Last seen</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600; width: 100px">Status</th>
+<th scope="col" style="padding: 0 12px; font-weight: 600; width: 150px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Actions</span></th>
+</tr>
+</thead>
+<tbody>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #962040; color: #FFFFFF">Critical</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" aria-label="Secret" role="img"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.6 8.4 14 2M11 5l2 2M9 7l2 2"/></svg>Stripe live secret key</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/appsettings.json:14</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #962040; color: #FFFFFF">Critical</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linejoin="round" aria-label="Package" role="img"><path d="M2.5 5 8 2.5l5.5 2.5v6L8 13.5 2.5 11z"/><path d="M2.5 5 8 7.5 13.5 5M8 7.5v6"/></svg>System.Drawing.Common 4.7.0 <span style="color: #616161">· CVE-2021-24112</span></a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Victim.App.csproj:16</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #962040; color: #FFFFFF">Critical</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" aria-label="Secret" role="img"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.6 8.4 14 2M11 5l2 2M9 7l2 2"/></svg>Stripe live secret key</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Sandbox</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/appsettings.json:14</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-02 02:02 UTC">2 Oct</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:03 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0; outline: 2px solid {{accent}}; outline-offset: -2px">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linejoin="round" aria-label="Package" role="img"><path d="M2.5 5 8 2.5l5.5 2.5v6L8 13.5 2.5 11z"/><path d="M2.5 5 8 7.5 13.5 5M8 7.5v6"/></svg>Newtonsoft.Json 12.0.1 <span style="color: #616161">· CVE-2024-21907</span></a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Victim.App.csproj:12</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>SQL built by string concatenation</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Data/OrderRepository.cs:42</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" aria-label="Secret" role="img"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.6 8.4 14 2M11 5l2 2M9 7l2 2"/></svg>SQL Server connection string with password</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/appsettings.Development.json:7</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Certificate validation disabled</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Services/PaymentClient.cs:31</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Path built from request input</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Controllers/FilesController.cs:58</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-29 02:01 UTC">29 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>SQL built by string concatenation</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Sandbox</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Data/OrderRepository.cs:42</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-02 02:02 UTC">2 Oct</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:03 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linejoin="round" aria-label="Package" role="img"><path d="M2.5 5 8 2.5l5.5 2.5v6L8 13.5 2.5 11z"/><path d="M2.5 5 8 7.5 13.5 5M8 7.5v6"/></svg>Newtonsoft.Json 12.0.1 <span style="color: #616161">· CVE-2024-21907</span></a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Sandbox</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Victim.App.csproj:12</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-02 02:02 UTC">2 Oct</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:03 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #C74E0A; color: #FFFFFF">High</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linejoin="round" aria-label="Package" role="img"><path d="M2.5 5 8 2.5l5.5 2.5v6L8 13.5 2.5 11z"/><path d="M2.5 5 8 7.5 13.5 5M8 7.5v6"/></svg>System.Text.RegularExpressions 4.3.0 <span style="color: #616161">· CVE-2019-0820</span></a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Api <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Api/Lumina.Api.csproj:18</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-28 02:02 UTC">28 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:04 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">Medium</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Empty catch block</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Services/ImportService.cs:88</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">Medium</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>System.Random used for a security token</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Services/TokenService.cs:19</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">Medium</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Cookie set without Secure flag</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Startup.cs:66</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">Medium</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Empty catch block</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Sandbox</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Services/ImportService.cs:88</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-02 02:02 UTC">2 Oct</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:03 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">Medium</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Cookie set without Secure flag</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Api <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Api/Program.cs:54</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-28 02:02 UTC">28 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:04 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">Medium</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>System.Random used for a security token</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Api <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Api/Services/ApiKeyService.cs:22</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-05 02:02 UTC">5 Oct</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:04 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #EAA300; color: #242424">Medium</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Cookie set without Secure flag</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Web <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Web/Program.cs:48</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-28 02:03 UTC">28 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-11 02:05 UTC">1 d ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">Low</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Exception details returned to the client</a></td>
+<td style="padding: 0 12px; white-space: nowrap">victim-repo <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Victim.App/Middleware/ErrorHandler.cs:27</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-24 02:03 UTC">24 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:00 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">Low</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Exception details returned to the client</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Api <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Api/Middleware/ProblemDetailsMiddleware.cs:40</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-28 02:02 UTC">28 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:04 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">Low</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>HTTP URL in configuration</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Api <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Api/appsettings.json:9</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-28 02:02 UTC">28 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-12 02:04 UTC">7 h ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">Low</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>Exception details returned to the client</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Web <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Web/Pages/Error.cshtml.cs:21</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-28 02:03 UTC">28 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-11 02:05 UTC">1 d ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">Low</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>HTTP URL in configuration</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Web <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Lumina.Web/appsettings.json:12</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-09-28 02:03 UTC">28 Sep</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-11 02:05 UTC">1 d ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px; border-bottom: 1px solid #E0E0E0">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">Low</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" aria-label="Secret" role="img"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.6 8.4 14 2M11 5l2 2M9 7l2 2"/></svg>API key pattern in test data</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Lumina.Web <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">tests/Lumina.Web.Tests/Fixtures/config.json:3</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-06 02:03 UTC">6 Oct</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-11 02:05 UTC">1 d ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+<tr style="height: 36px">
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #4A6B80; color: #FFFFFF">Low</span></td>
+<td style="padding: 0 12px"><a href="FindingDetail.dc.html" style="display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #242424"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#616161" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Code pattern" role="img"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.5 2.5l-3 11"/></svg>HTTP URL in configuration</a></td>
+<td style="padding: 0 12px; white-space: nowrap">Enqueuer <span style="color: #616161">· Lumina</span></td>
+<td style="padding: 0 12px"><span style="display: block; max-width: 256px; font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left"><span dir="ltr" style="unicode-bidi: isolate">src/Enqueuer/appsettings.Development.json:5</span></span></td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-03 02:01 UTC">3 Oct</td>
+<td style="padding: 0 12px; white-space: nowrap" title="2026-10-03 02:01 UTC">9 d ago</td>
+<td style="padding: 0 12px"><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid #616161; color: #424242">Open</span></td>
+<td style="padding: 0 12px"><button type="button" style="height: 28px; padding: 0 10px; border-radius: 4px; border: 1px solid #D1D1D1; background: #FFFFFF; color: #242424; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">Mark false positive</button></td>
+</tr>
+
+</tbody>
+</table>
+</div>
+
+</main>
+</div>
+
+<footer style="height: 32px; box-sizing: border-box; display: flex; align-items: center; padding: 0 20px; background: #F5F5F5; border-top: 1px solid #E0E0E0; color: #616161; font-size: 12px; line-height: 16px">Scan database: 7 repositories · Scan now sends to scan-ondemand</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#9D2F84","options":["#9D2F84","#0F6CBD","#107C10"]},"$preview":{"width":1440,"height":1480}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#9D2F84' };
+}
+}
+</script>
+</body>
+</html>
